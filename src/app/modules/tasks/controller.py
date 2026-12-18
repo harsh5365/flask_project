@@ -1,15 +1,13 @@
 """HTTP endpoints for the task API."""
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
 
-from app.modules.tasks.service import TaskNotFoundError, TaskService
+from app.modules.tasks.errors import TaskNotFoundError
+from app.modules.tasks.entities import Task
+from app.modules.tasks.schemas import TaskCreate
+from app.modules.tasks.services.task_service import TaskService
 
 task_blueprint = APIRouter(tags=["tasks"])
-
-
-class TaskCreate(BaseModel):
-    title: str = Field(min_length=1)
 
 
 def _service(request: Request) -> TaskService:
@@ -17,12 +15,12 @@ def _service(request: Request) -> TaskService:
 
 
 @task_blueprint.get("/tasks")
-def list_tasks(request: Request):
+def list_tasks(request: Request) -> list[Task]:
     return _service(request).list_tasks()
 
 
 @task_blueprint.post("/tasks", status_code=status.HTTP_201_CREATED)
-def create_task(task: TaskCreate, request: Request):
+def create_task(task: TaskCreate, request: Request) -> Task:
     try:
         return _service(request).create_task(task.title)
     except ValueError as error:

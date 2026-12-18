@@ -1,4 +1,4 @@
-"""Task domain entity."""
+"""Storage-independent task entity."""
 
 from dataclasses import dataclass
 

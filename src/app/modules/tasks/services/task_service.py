@@ -1,11 +1,8 @@
 """Task use cases and validation."""
 
-from app.modules.tasks.model import Task
-from app.modules.tasks.repository import TaskRepository
-
-
-class TaskNotFoundError(LookupError):
-    """Raised when a requested task does not exist."""
+from app.modules.tasks.entities import Task
+from app.modules.tasks.errors import TaskNotFoundError
+from app.modules.tasks.repositories.task_repository import TaskRepository
 
 
 class TaskService:

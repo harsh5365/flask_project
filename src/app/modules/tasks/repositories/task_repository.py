@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from app.modules.tasks.model import Task
+from app.modules.tasks.entities import Task
 
 
 class TaskRepository(Protocol):

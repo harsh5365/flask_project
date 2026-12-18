@@ -1,18 +1,45 @@
 """FastAPI application factory and dependency wiring."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+import os
+
 from fastapi import FastAPI
 
 from app.modules.tasks import task_blueprint
-from app.modules.tasks.memory_repository import MemoryTaskRepository
-from app.modules.tasks.service import TaskService
+from app.modules.tasks.configurations.database import create_database
+from app.modules.tasks.repositories.sql_task_repository import SQLAlchemyTaskRepository
+from app.modules.tasks.services.task_service import TaskService
 
 
 def create_app(test_config: dict | None = None) -> FastAPI:
     """Create and configure the FastAPI application."""
-    app = FastAPI(title="AI Demo Task API")
     config = test_config or {}
 
-    repository = config.get("TASK_REPOSITORY") or MemoryTaskRepository()
+    repository = config.get("TASK_REPOSITORY")
+    engine = None
+    if repository is None:
+        engine, sessions = create_database(
+            config.get(
+                "TASKS_DATABASE_URL",
+                os.getenv("TASKS_DATABASE_URL", "sqlite:///./tasks.db"),
+            )
+        )
+        repository = SQLAlchemyTaskRepository(sessions)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            if engine is not None:
+                engine.dispose()
+            else:
+                close = getattr(repository, "close", None)
+                if close is not None:
+                    close()
+
+    app = FastAPI(title="AI Demo Task API", lifespan=lifespan)
     app.state.task_service = TaskService(repository)
     app.include_router(task_blueprint)
     return app
