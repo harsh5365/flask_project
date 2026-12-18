@@ -1,6 +1,6 @@
 # AI Demo
 
-A small Flask application demonstrating MVC with repository and service layers.
+A small FastAPI application demonstrating a modular task API with service and repository layers.
 
 ## Run locally
 
@@ -9,21 +9,26 @@ uv sync
 uv run ai-demo
 ```
 
-Open the local address printed by Flask. The example task list is stored in memory and resets when the process stops.
+Open `http://127.0.0.1:8000/docs` for the interactive API docs. Tasks are stored in memory and reset when the process stops.
+
+## API
+
+- `GET /tasks` lists tasks.
+- `POST /tasks` creates a task with a JSON body such as `{"title": "Write docs"}`.
+- `DELETE /tasks/{task_id}` deletes a task.
 
 ## Structure
 
 ```text
 src/app/
-├── app.py                 # Flask app factory and dependency wiring
+├── app.py                 # FastAPI app factory and dependency wiring
 └── modules/
-    └── tasks/             # One self-contained MVC feature module
+    └── tasks/             # Self-contained task feature module
         ├── controller.py
         ├── model.py
         ├── service.py
         ├── repository.py
-        ├── memory_repository.py
-        └── templates/tasks/
+        └── memory_repository.py
 ```
 
-Requests flow from a controller to a service and then a repository. The controller renders the service result through a view. See [AGENTS.md](AGENTS.md) for coding and architecture guidance for future contributors and agents.
+Requests flow from a controller to a service and then a repository. FastAPI generates OpenAPI documentation from the API routes. See [AGENTS.md](AGENTS.md) for coding and architecture guidance for future contributors and agents.

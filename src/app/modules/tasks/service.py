@@ -9,7 +9,7 @@ class TaskNotFoundError(LookupError):
 
 
 class TaskService:
-    """Coordinates task use cases without depending on Flask or a database."""
+    """Coordinates task use cases without depending on HTTP or a database."""
 
     def __init__(self, repository: TaskRepository) -> None:
         self._repository = repository

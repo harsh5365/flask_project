@@ -1,34 +1,38 @@
-"""HTTP endpoints for task views."""
+"""HTTP endpoints for the task API."""
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field
 
 from app.modules.tasks.service import TaskNotFoundError, TaskService
 
-task_blueprint = Blueprint("tasks", __name__, template_folder="templates")
+task_blueprint = APIRouter(tags=["tasks"])
 
 
-def _service() -> TaskService:
-    return current_app.extensions["task_service"]
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1)
 
 
-@task_blueprint.get("/")
-def index():
-    return render_template("tasks/index.html", tasks=_service().list_tasks())
+def _service(request: Request) -> TaskService:
+    return request.app.state.task_service
 
 
-@task_blueprint.post("/tasks")
-def create():
+@task_blueprint.get("/tasks")
+def list_tasks(request: Request):
+    return _service(request).list_tasks()
+
+
+@task_blueprint.post("/tasks", status_code=status.HTTP_201_CREATED)
+def create_task(task: TaskCreate, request: Request):
     try:
-        _service().create_task(request.form.get("title", ""))
+        return _service(request).create_task(task.title)
     except ValueError as error:
-        flash(str(error), "error")
-    return redirect(url_for("tasks.index"))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
 
 
-@task_blueprint.post("/tasks/<int:task_id>/delete")
-def delete(task_id: int):
+@task_blueprint.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_task(task_id: int, request: Request) -> Response:
     try:
-        _service().delete_task(task_id)
-    except TaskNotFoundError:
-        pass
-    return redirect(url_for("tasks.index"))
+        _service(request).delete_task(task_id)
+    except TaskNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

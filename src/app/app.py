@@ -1,20 +1,18 @@
-"""Flask application factory and dependency wiring."""
+"""FastAPI application factory and dependency wiring."""
 
-from flask import Flask
+from fastapi import FastAPI
 
 from app.modules.tasks import task_blueprint
 from app.modules.tasks.memory_repository import MemoryTaskRepository
 from app.modules.tasks.service import TaskService
 
 
-def create_app(test_config: dict | None = None) -> Flask:
-    """Create and configure a Flask application."""
-    app = Flask(__name__)
-    app.config.from_mapping(SECRET_KEY="development-only-change-me")
-    if test_config:
-        app.config.update(test_config)
+def create_app(test_config: dict | None = None) -> FastAPI:
+    """Create and configure the FastAPI application."""
+    app = FastAPI(title="AI Demo Task API")
+    config = test_config or {}
 
-    repository = app.config.get("TASK_REPOSITORY") or MemoryTaskRepository()
-    app.extensions["task_service"] = TaskService(repository)
-    app.register_blueprint(task_blueprint)
+    repository = config.get("TASK_REPOSITORY") or MemoryTaskRepository()
+    app.state.task_service = TaskService(repository)
+    app.include_router(task_blueprint)
     return app

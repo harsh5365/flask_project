@@ -1,15 +1,15 @@
 [project]
 name = "ai-demo"
 version = "0.1.0"
-description = "Add your description here"
+description = "A small FastAPI task API with modular service and repository layers."
 readme = "README.md"
 authors = [
     { name = "Harsh", email = "bhattharsh610@gmail.com" }
 ]
 requires-python = ">=3.14"
 dependencies = [
-    "flash>=1.0.3",
-    "flask>=3.1.3",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
 ]
 
 [project.scripts]
