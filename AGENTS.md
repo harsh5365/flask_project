@@ -1,10 +1,19 @@
 # Agent coding guide
 
-## Project
+## Repository layout
 
-This is a Python 3.14+ FastAPI application using a `src/app` package layout. Organize code as a modular monolith: each feature owns its API, use cases, repository contract and adapters, and database configuration.
+- `services/web/` contains the Python 3.14+ FastAPI backend. Organize it as a modular monolith with feature-owned APIs, use cases, repositories, and database configuration.
+- `services/frontend/` contains the Next.js App Router UI using JavaScript, React, and Node.js 24.
+- `compose.yaml` runs both applications with PostgreSQL, Elasticsearch, Keycloak, and Grafana. Only PostgreSQL backs the task API. Keycloak login is not wired into either application.
+- `tests/compose_smoke.py` checks the running stack. Keep it in sync with changes to the task API, rendered UI, or service connectivity.
 
-## Feature structure
+Each application has its own Dockerfile and build context. Add dependencies only when needed. Update `pyproject.toml` and `uv.lock` together in `services/web/`, or `package.json` and `package-lock.json` together in `services/frontend/`.
+
+## Backend
+
+Paths in this section are relative to `services/web/`. Wire dependencies and routers in `src/app/app.py`. The `ai-demo` CLI lives in `src/app/__init__.py`.
+
+### Feature structure
 
 ```text
 src/app/modules/<feature>/
@@ -13,46 +22,73 @@ src/app/modules/<feature>/
 ├── schemas.py
 ├── errors.py
 ├── services/
-│   └── <feature>_service.py
+│   └── <entity>_service.py
 ├── repositories/
-│   ├── <feature>_repository.py
-│   └── <adapter>_<feature>_repository.py
+│   ├── <entity>_repository.py
+│   └── <adapter>_<entity>_repository.py
 ├── configurations/
 │   ├── database.py
-│   └── ...
+│   ├── base.py
+│   └── alembic.ini
 ├── database_models.py
 └── migrations/
 ```
 
-- `controller.py`: FastAPI router and HTTP endpoints. Parse request data, call a service, and translate results or errors into HTTP responses. Keep business rules out.
-- `entities.py`: storage-independent domain values.
-- `schemas.py`: Pydantic request/response schemas for the API.
-- `services/<feature>_service.py`: use cases and validation. Depend on repository contracts, not concrete storage or cache implementations.
-- `repositories/<feature>_repository.py`: repository protocol used by services.
-- `repositories/*_repository.py`: concrete repository adapters such as SQLAlchemy, memory, or cache decorators. Keep HTTP concerns out.
-- `configurations/`: module-owned, infrequently changed setup such as database engines, connection settings, and migration tool configuration.
-- `database_models.py` and `migrations/`: persistence mappings and schema migrations owned by the feature.
-- `app.py`: application factory and composition root. Wire each feature's dependencies and include its router.
+- `controller.py` — FastAPI router and HTTP endpoints. Parse request data, call a service, and translate results or errors into HTTP responses. Keep business rules out.
+- `entities.py` — storage-independent domain values.
+- `schemas.py` — Pydantic request/response schemas for the API.
+- `services/<entity>_service.py` — use cases and validation. Depend on repository contracts, not concrete storage or cache implementations.
+- `repositories/<entity>_repository.py` — repository protocol used by services.
+- `repositories/*_repository.py` — concrete repository adapters such as SQLAlchemy, memory, or cache decorators. Keep HTTP concerns out.
+- `configurations/` — module-owned, infrequently changed setup such as database engines, connection settings, and migration tool configuration.
+- `database_models.py` and `migrations/` — persistence mappings and schema migrations owned by the feature.
+- `errors.py` defines feature exceptions that controllers translate into HTTP responses.
 
-Request flow: controller → service → repository contract → repository adapter → database. Services return domain entities to controllers; controllers handle HTTP serialization and status codes. Avoid cross-feature imports of implementation details. Expose a small public interface from a feature's `__init__.py` only when another module needs it.
+Requests flow from the controller through the service and repository contract to the database adapter. Services return domain entities. Controllers handle HTTP serialization and status codes. Avoid cross-feature imports of implementation details. Expose a small public interface from a feature's `__init__.py` only when another module needs it.
 
-## Caching
+### Caching
 
-Keep caching outside service use cases. When needed, add a repository decorator under `repositories/` that implements the same repository protocol and wraps the existing database repository. It should cache reads and invalidate or refresh affected entries after writes. Select and compose the cache decorator in `app.py`; this keeps controller and service code unchanged. Use a shared cache backend such as Redis if the app runs in multiple processes. Keep TTL and invalidation behavior in the decorator or its cache adapter, not in the service.
+Keep caching outside service use cases. When needed, add a repository decorator under `repositories/` that implements the same repository protocol and wraps the existing database repository. It should cache reads and invalidate or refresh affected entries after writes. Select and compose the cache decorator in `app.py`. This keeps controller and service code unchanged. Use a shared cache backend such as Redis if the app runs in multiple processes. Keep TTL and invalidation behavior in the decorator or its cache adapter, not in the service.
 
-## Coding conventions
+### Python conventions
 
 - Define at most one class per Python file. This applies to protocols, domain entities, ORM mappings, and exceptions as well as services and adapters.
-- Use type annotations and focused modules; prefer constructor injection for dependencies.
+- Use type annotations and focused modules. Prefer constructor injection for dependencies.
 - Add a repository protocol before adding an implementation so services remain storage-independent.
 - Keep route handlers thin and return appropriate HTTP responses.
-- Use `create_app(test_config=None)` for application setup; avoid module-level app instances.
-- Add third-party dependencies only when needed and update `pyproject.toml` and `uv.lock` together.
+- Use `create_app(test_config=None)` for application setup. Avoid module-level app instances.
 - Do not put secrets in source code. Configure database URLs through environment variables, with a module-specific name such as `TASKS_DATABASE_URL`.
 - Preserve the `src/app/modules/<feature>` package layout and use absolute imports from `app`.
 
-## Running
+## Frontend
 
-- Install/sync: `uv sync`
-- Apply task database migrations: `uv run alembic -c src/app/modules/tasks/configurations/alembic.ini upgrade head`
-- Run: `uv run ai-demo`
+- Keep task reads and mutations server-side in `services/frontend/app/page.js`. Use `API_URL` for the FastAPI base URL. It defaults to `http://127.0.0.1:8000` locally and points to `http://web:8000` in Compose.
+- Fetch fresh task data with `cache: "no-store"` and call `revalidatePath("/")` after successful Server Actions. Keep form validation consistent with the API.
+- Use `app/layout.js` for the shared layout, `app/styles.css` for styles, and `app/error.js` for the route error boundary. Preserve standalone output in `next.config.mjs` for the Docker build.
+
+## Run and verify
+
+### Full stack from the repository root
+
+Follow [README.md](README.md) to initialize `POSTGRES_PASSWORD`, `GRAFANA_PASSWORD`, and `KEYCLOAK_ADMIN_PASSWORD` in the private root `.env`. The web container applies migrations once PostgreSQL is healthy.
+
+```sh
+docker compose up -d --build --wait
+docker compose exec -T web python - < tests/compose_smoke.py
+```
+
+The smoke test creates a task, checks that the API and UI display it, deletes it, and checks Grafana, Elasticsearch, and Keycloak. Run it with all services up.
+
+### Local development
+
+Run the backend from `services/web/`. The default SQLite file is relative to the working directory. Use the same `TASKS_DATABASE_URL` for migrations and the API.
+
+```sh
+uv sync
+uv run ai-demo db upgrade
+uv run ai-demo
+```
+
+For schema changes, run `uv run ai-demo db revision -m "describe the change"` and review the generated migration under `src/app/modules/tasks/migrations/versions/` before applying it.
+
+In a second terminal, run `npm ci` and `npm run dev` from `services/frontend/`. Use `npm run build` there to check the production build. Open the [task list](http://127.0.0.1:3000) or [API docs](http://127.0.0.1:8000/docs).

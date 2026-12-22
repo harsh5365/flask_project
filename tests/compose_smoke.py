@@ -27,4 +27,6 @@ finally:
 assert task not in json.loads(read(tasks))
 assert json.loads(read("http://grafana:3000/api/health"))["database"] == "ok"
 assert json.loads(read("http://elasticsearch:9200/_cluster/health"))["status"] in {"yellow", "green"}
+realm = "http://keycloak:8080/realms/master"
+assert json.loads(read(f"{realm}/.well-known/openid-configuration"))["issuer"] == realm
 print("Task creation, display, deletion and service connectivity passed.")
