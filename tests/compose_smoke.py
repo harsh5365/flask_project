@@ -103,6 +103,9 @@ try:
     assert send(client, callback, status=307) == "/"
     page = send(client, site + "/")
     assert title in page and "Sign out" in page and "Delete " + title not in page
+    assert "My prompts" in page
+    editor = send(client, site + "/prompts")
+    assert "New prompt" in editor and "Template preview" in editor
     assert send(client, callback, status=307) == "/?login=failed"
     action = re.search(r'name="(\$ACTION_ID_[^"]+)"', page)[1]
     body = f'--test\r\nContent-Disposition: form-data; name="{action}"\r\n\r\n\r\n--test--\r\n'
@@ -127,6 +130,8 @@ assert json.loads(send(client, "http://grafana:3000/api/health"))["database"] ==
 assert json.loads(send(client, "http://elasticsearch:9200/_cluster/health"))["status"] in {"yellow", "green"}
 assert json.loads(send(client, issuer + "/.well-known/openid-configuration"))["issuer"] == issuer
 send(client, api + "/prompts?q=test", status=401)
+send(client, api + "/prompts/mine", status=401)
+assert isinstance(json.loads(send(client, api + "/prompts/mine", headers=user)), list)
 send(client, api + "/prompts/" + str(uuid4()), headers=user, status=404)
 send(client, grafana + "/api/search", status=401)
 for role in ("user", "admin"):

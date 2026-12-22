@@ -1,3 +1,4 @@
+import { request } from "./request";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { buildEndSessionUrl } from "openid-client";
@@ -7,23 +8,6 @@ export const dynamic = "force-dynamic";
 
 type Task = { id: number; title: string; completed: boolean };
 type Account = { issuer: string; subject: string; admin: boolean };
-
-async function request(path: string, options: RequestInit = {}) {
-  const session = await lookup("session");
-  if (!session) redirect("/");
-  const api = process.env.API_URL || "http://127.0.0.1:8000";
-  const headers = new Headers(options.headers);
-  headers.set("Authorization", "Bearer " + session.access);
-  const response = await fetch(api + path, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(5000),
-    ...options,
-    headers,
-  });
-  if (response.status === 401) redirect("/auth/login");
-  if (!response.ok && !(path === "/me" && response.status === 403)) throw new Error("Task request failed");
-  return response;
-}
 
 async function addTask(data: FormData) {
   "use server";
@@ -78,6 +62,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   return (
     <main>
       {signOut}
+      <p><a href="/prompts">My prompts →</a></p>
       <h1>Shared tasks</h1>
       <form action={addTask}>
         <input name="title" aria-label="New task" placeholder="What needs doing?"

@@ -26,3 +26,27 @@ li button { background: transparent; color: #aa2940; }
 .welcome a:first-child { background: #254ab8; color: white; }
 .welcome a:hover { text-decoration: underline; }
 .welcome a:focus-visible { outline: 3px solid #182437; outline-offset: 4px; }
+
+.studio { max-width: 66rem; margin: 3rem auto; display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem; }
+.studio :is(section, aside) { min-width: 0; overflow-wrap: anywhere; }
+.studio a { color: #254ab8; font-weight: 600; }
+.studio nav { margin-top: 1.5rem; }
+.studio nav a { display: block; padding: .8rem; text-decoration: none; border-radius: .6rem; }
+.studio nav a:is(:hover, [aria-current]) { background: #e2eafb; }
+.studio small { display: block; margin-top: .3rem; color: #43516a; }
+.studio :is(form:not([hidden]), article) { display: grid; gap: 1rem; margin: 1rem 0; padding: 1.25rem; border-radius: 1rem; background: white; }
+.studio :is(label, fieldset) { min-width: 0; font-weight: 600; }
+.studio :is(fieldset, textarea, select) { border: 1px solid #bbc5d4; border-radius: .6rem; padding: .65rem; font: inherit; }
+.studio :is(input:not([type=checkbox]), textarea, select) { display: block; box-sizing: border-box; width: 100%; margin-top: .4rem; font-weight: 400; }
+.studio .tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.studio .tools select { width: auto; margin: 0; }
+.studio button[type=button] { background: #edf2ff; color: #254ab8; padding: .55rem; }
+.studio button:disabled { opacity: .5; cursor: default; }
+.studio :is(h3, p) { margin: 0; }
+.studio :is(pre, del, ins) { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: .6rem; background: #f4f6fa; }
+.studio del { background: #ffe8e8; }
+.studio ins { background: #def6ea; }
+@media (max-width: 760px) {
+  .studio { grid-template-columns: minmax(0, 1fr); margin: 0 auto; gap: 1rem; }
+  .studio nav { max-height: 10rem; overflow: auto; }
+}

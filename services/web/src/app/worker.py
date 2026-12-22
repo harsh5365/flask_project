@@ -6,10 +6,10 @@ from uuid import UUID
 from celery import Celery
 from kombu import Exchange, Queue
 
+from app.database import create_database
 from app.modules.analytics import jobs as analytics
 from app.modules.prompts import jobs
 from app.modules.prompts.repositories.elastic_index import ElasticIndex
-from app.modules.tasks.configurations.database import create_database
 
 queues = ("indexing", "execution", "email", "analytics", "maintenance")
 app = Celery(
@@ -30,7 +30,7 @@ app.conf.update(
         },
     },
 )
-engine, _ = create_database()
+engine = create_database()
 
 
 @app.task(name="maintenance.relay")

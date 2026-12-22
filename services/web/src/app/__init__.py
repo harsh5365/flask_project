@@ -12,7 +12,7 @@ def main() -> None:
     """Run the app or its database commands."""
     parser = argparse.ArgumentParser(prog="ai-demo")
     commands = parser.add_subparsers(dest="command")
-    database = commands.add_parser("db", help="Manage the tasks database")
+    database = commands.add_parser("db", help="Manage the platform database")
     database_commands = database.add_subparsers(dest="database_command", required=True)
     database_commands.add_parser("upgrade", help="Apply pending migrations")
     revision = database_commands.add_parser("revision", help="Create a migration draft")
@@ -26,7 +26,7 @@ def main() -> None:
         from alembic import command
         from alembic.config import Config
 
-        config = Config(str(Path(__file__).parent / "modules/tasks/configurations/alembic.ini"))
+        config = Config(str(Path(__file__).parent / "database/alembic.ini"))
         locations = config.get_main_option("version_locations").split()
         config.set_main_option("version_locations", " ".join(str(Path(p).resolve()) for p in locations))
         if args.database_command == "upgrade":

@@ -41,6 +41,8 @@ Open [Prompt Manager](http://127.0.0.1:3000/) using the exact host shown so the 
 
 The application admin role is separate from Keycloak administration. Use **Sign out** and confirm in Keycloak before switching accounts. These accounts and HTTP settings are for local development only.
 
+After signing in, open [My prompts](http://127.0.0.1:3000/prompts). Add a system message such as `Translate into {{language}}` and a user message. Enter a language in the preview. Saving keeps the template and discards preview values. Prompts start private. Sharing opens every revision to signed-in users with the link. Select a previous version to compare it with the latest or restore it as a new version.
+
 The `prompt-web` client uses OpenID Connect and OAuth 2.0 Authorization Code with PKCE. Next.js holds tokens in process memory and gives the browser an opaque HTTP-only cookie. Sessions expire after 15 minutes or when the frontend restarts. Keycloak may still have a single sign-on session. Use a shared session store before scaling out. HTTPS application URLs enable Secure cookies.
 
 FastAPI checks signed access tokens against the realm issuer, `prompt-api` audience and `prompt-web` client. `GET /me` returns the issuer, subject and admin flag. API docs remain public. Role changes and Keycloak logout do not invalidate previously issued JWTs before expiry.

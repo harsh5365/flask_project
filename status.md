@@ -32,7 +32,7 @@
 | --- | ---: | --- |
 | [Architecture](docs/status/architecture.md) | 5/5 | PostgreSQL, worker recovery, queue isolation, local models and reporting verified. |
 | [Access](docs/status/access.md) | 1/4 | Keycloak login and role checks protect the scaffold. Ownership applies to reads and edits. Forks and broader product controls remain. |
-| [Prompts](docs/status/prompts.md) | 0/4 | Versioned plain-text prompts are available through the API. The editor and history UI remain. |
+| [Prompts](docs/status/prompts.md) | 0/4 | Structured editor, variable preview, history, comparison and restore implemented. Runs, collections and community actions remain. |
 | [Discovery](docs/status/discovery.md) | 0/3 | Hybrid prompt retrieval works. Tags, collections and Explore remain. |
 | [Execution](docs/status/execution.md) | 0/4 | No provider calls or run history. |
 | [Credits and keys](docs/status/credits-and-keys.md) | 0/4 | Balance storage exists. Wallet operations and key management remain. |
@@ -47,7 +47,7 @@ The [Compose smoke test](tests/compose_smoke.py) passed for login, role enforcem
 ## Suggested build order
 
 1. **Protect the application (complete).** ACC-01 covers the current UI and API. Extend these checks to each new feature.
-2. **Save a private prompt.** Implement ownership and a two-message editor with one variable. Use the existing transactional save for structured messages. Verify Alice can reopen both versions and Bob cannot read either. Start capturing events here.
+2. **Save a private prompt.** The editor, version storage and access tests are in place. Verify the full browser workflow with Alice and Bob.
 3. **Publish and discover.** Extend indexing and search with tags, comparison and forks. Test privacy changes with indexing paused before adding Explore and community actions.
 4. **Run and deliver.** Connect funding, both providers, streaming, queued jobs, history and email. Simulate a timeout and a failed email to check for duplicate costs.
 5. **Verify reporting.** Complete dashboard metrics and run the full Alice and Bob demo. Check creator and runner attribution and direct access denial.

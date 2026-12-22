@@ -8,11 +8,11 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from app.database import create_database, database_url
 from app.modules.analytics.jobs import ingest
 from app.modules.prompts import jobs
 from app.modules.prompts.repositories.sql_prompt_repository import SQLPromptRepository
 from app.modules.prompts.services.prompt_service import PromptService
-from app.modules.tasks.configurations.database import create_database, database_url
 
 
 class ArchitectureTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class ArchitectureTests(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "PostgreSQL integration")
     def test_outbox_recovery_visibility_and_reporting(self) -> None:
-        engine, _ = create_database(os.environ["TEST_DATABASE_URL"])
+        engine = create_database(os.environ["TEST_DATABASE_URL"])
         self.addCleanup(engine.dispose)
         with engine.connect() as db:
             db.begin()

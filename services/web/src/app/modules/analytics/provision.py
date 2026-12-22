@@ -4,11 +4,11 @@ import os
 
 from psycopg import sql
 
-from app.modules.tasks.configurations.database import create_database
+from app.database import create_database
 
 
 def main() -> None:
-    engine, _ = create_database()
+    engine = create_database()
     with engine.begin() as db:
         cursor = db.connection.driver_connection.cursor()
         cursor.execute("SELECT 1 FROM pg_roles WHERE rolname='reporting'")

@@ -4,8 +4,8 @@ from uuid import UUID
 
 from sqlalchemy import Engine, text
 
-from app.modules.prompts.entities import Prompt
 from app.modules.prompts.repositories.search_index import SearchIndex
+from app.modules.prompts.repositories.sql_prompt_repository import snapshot
 
 
 def pending(engine: Engine) -> list[tuple[str, str]]:
@@ -33,7 +33,7 @@ def process(engine: Engine, key: UUID, index: SearchIndex) -> None:
               ON (p.id,p.version)=(v.prompt_id,v.version)
             WHERE j.id=:key AND j.prompt_id=p.id AND j.queue='indexing'
               AND finished_at IS NULL AND available_at <= now()+interval '60 seconds'
-            RETURNING p.id,p.version,title,body,public,owner_id,j.version AS requested
+            RETURNING p.id,p.version,title,body,public,messages,tags,note,owner_id,j.version AS requested
         """),
             {"key": key},
         ).first()
@@ -43,7 +43,7 @@ def process(engine: Engine, key: UUID, index: SearchIndex) -> None:
     category = None
     try:
         if job.version == job.requested:
-            prompt = Prompt(job.id, job.version, job.title, job.body, job.public)
+            prompt = snapshot(job)
             category = index.index(prompt, job.owner_id)
     except Exception:
         with engine.begin() as db:

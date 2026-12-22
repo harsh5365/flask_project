@@ -1,13 +1,11 @@
-"""Alembic environment for task module schema migrations."""
+"""Alembic environment for platform schema migrations."""
 
 from logging.config import fileConfig
-from app.modules.tasks.configurations.database import database_url
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import MetaData, engine_from_config, pool
 
-from app.modules.tasks.configurations.base import Base
-from app.modules.tasks import database_models  # noqa: F401 - register task mappings
+from app.database import database_url
 
 config = context.config
 
@@ -16,7 +14,7 @@ if config.config_file_name is not None:
 
 config.set_main_option("sqlalchemy.url", database_url().replace("%", "%%"))
 
-target_metadata = Base.metadata
+target_metadata = MetaData()
 
 
 def run_migrations_offline() -> None:

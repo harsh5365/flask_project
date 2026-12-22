@@ -82,6 +82,7 @@ class ElasticIndex:
             json={
                 "title": prompt.title,
                 "body": prompt.body,
+                "tags": prompt.tags,
                 "summary": summary,
                 "category": category,
                 "owner": owner,
@@ -116,7 +117,13 @@ class ElasticIndex:
                         "must": {
                             "multi_match": {
                                 "query": query,
-                                "fields": ["title^2", "body", "summary", "category"],
+                                "fields": [
+                                    "title^2",
+                                    "body",
+                                    "tags",
+                                    "summary",
+                                    "category",
+                                ],
                             }
                         },
                     }

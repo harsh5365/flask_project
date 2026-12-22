@@ -29,7 +29,17 @@ def create(
     user: Annotated[Account, Depends(require_user)],
     prompts: Annotated[PromptService, Depends(service)],
 ) -> Prompt:
-    return found(prompts.save(user.subject, None, **draft.model_dump()))
+    return found(
+        prompts.save(
+            user.subject,
+            None,
+            draft.title,
+            draft.messages,
+            draft.public,
+            draft.tags,
+            draft.note,
+        )
+    )
 
 
 @router.put("/{key}")
@@ -39,7 +49,47 @@ def revise(
     user: Annotated[Account, Depends(require_user)],
     prompts: Annotated[PromptService, Depends(service)],
 ) -> Prompt:
-    return found(prompts.save(user.subject, key, **draft.model_dump()))
+    return found(
+        prompts.save(
+            user.subject,
+            key,
+            draft.title,
+            draft.messages,
+            draft.public,
+            draft.tags,
+            draft.note,
+        )
+    )
+
+
+@router.get("/mine")
+def mine(
+    user: Annotated[Account, Depends(require_user)],
+    prompts: Annotated[PromptService, Depends(service)],
+) -> list[Prompt]:
+    return prompts.owned(user.subject)
+
+
+@router.get("/{key}/versions")
+def versions(
+    key: UUID,
+    user: Annotated[Account, Depends(require_user)],
+    prompts: Annotated[PromptService, Depends(service)],
+) -> list[Prompt]:
+    history = prompts.history(user.subject, key)
+    if not history:
+        raise HTTPException(404, "Prompt not found")
+    return history
+
+
+@router.post("/{key}/versions/{version}/restore", status_code=201)
+def restore(
+    key: UUID,
+    version: int,
+    user: Annotated[Account, Depends(require_user)],
+    prompts: Annotated[PromptService, Depends(service)],
+) -> Prompt:
+    return found(prompts.restore(user.subject, key, version))
 
 
 @router.get("/{key}")
