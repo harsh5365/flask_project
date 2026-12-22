@@ -1,0 +1,35 @@
+{
+  "uid": "pm-users",
+  "title": "Users",
+  "schemaVersion": 41,
+  "refresh": "15s",
+  "time": {
+    "from": "now-30d/d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Activity by account",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "reporting"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawSql": "SELECT actor, sum(total) AS events FROM analytics.activity WHERE $__timeFilter(day) AND actor IS NOT NULL GROUP BY actor ORDER BY 2 DESC",
+          "format": "table",
+          "rawQuery": true
+        }
+      ]
+    }
+  ]
+}

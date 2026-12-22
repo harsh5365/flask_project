@@ -1,0 +1,58 @@
+{
+  "uid": "pm-financial",
+  "title": "Financial",
+  "schemaVersion": 41,
+  "refresh": "15s",
+  "time": {
+    "from": "now-30d/d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Current balances",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "reporting"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawSql": "SELECT account_id, amount FROM analytics.balances ORDER BY account_id",
+          "format": "table",
+          "rawQuery": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Daily events",
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "reporting"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawSql": "SELECT day, event_type, sum(total) AS events FROM analytics.activity WHERE $__timeFilter(day) AND event_type LIKE 'credit.%' GROUP BY 1,2 ORDER BY 1 DESC",
+          "format": "table",
+          "rawQuery": true
+        }
+      ]
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 
 - `services/web/` contains the Python 3.14+ FastAPI backend. Organize it as a modular monolith with feature-owned APIs, use cases, repositories, and database configuration.
 - `services/frontend/` contains the Next.js App Router UI using strict TypeScript, React, and Node.js 24.
-- `compose.yaml` runs both applications with PostgreSQL, Elasticsearch, Keycloak, and Grafana. Only PostgreSQL backs the task API. Next.js signs in through Keycloak with OAuth 2.0 Authorization Code and PKCE. FastAPI validates access tokens and enforces realm roles.
+- `compose.yaml` runs both applications with PostgreSQL, Elasticsearch, Keycloak, Grafana, Celery, Redis and Ollama. Only PostgreSQL backs the task API. Next.js signs in through Keycloak with OAuth 2.0 Authorization Code and PKCE. FastAPI validates access tokens and enforces realm roles.
 - `tests/compose_smoke.py` checks the running stack. Keep it in sync with changes to the task API, rendered UI, or service connectivity.
 
 Each application has its own Dockerfile and build context. Add dependencies only when needed. Update `pyproject.toml` and `uv.lock` together in `services/web/`, or `package.json` and `package-lock.json` together in `services/frontend/`.
@@ -71,7 +71,7 @@ Keep caching outside service use cases. When needed, add a repository decorator 
 
 ### Full stack from the repository root
 
-Follow [README.md](README.md) to initialize `POSTGRES_PASSWORD`, `GRAFANA_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `DEMO_USER_PASSWORD` and `DEMO_ADMIN_PASSWORD` in the private root `.env`. The web container applies migrations once PostgreSQL is healthy.
+Follow [README.md](README.md) to initialize `POSTGRES_PASSWORD`, `REPORT_PASSWORD`, `GRAFANA_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `DEMO_USER_PASSWORD` and `DEMO_ADMIN_PASSWORD` in the private root `.env`. The web container applies migrations once PostgreSQL is healthy.
 
 ```sh
 docker compose up -d --build --wait
@@ -82,7 +82,7 @@ The smoke test creates a task, checks that the API and UI display it, deletes it
 
 ### Local development
 
-Run the backend from `services/web/`. The default SQLite file is relative to the working directory. Use the same `TASKS_DATABASE_URL` for migrations and the API.
+Run the backend from `services/web/`. Start PostgreSQL with `docker compose up -d --wait postgres` at the root. Export `PGPASSWORD` from the private `POSTGRES_PASSWORD` in `.env`. Use the same `TASKS_DATABASE_URL` for migrations and the API.
 
 ```sh
 uv sync

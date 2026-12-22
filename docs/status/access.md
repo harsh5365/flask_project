@@ -2,7 +2,7 @@
 
 [Project status](../../status.md) · [Requirements and acceptance checks](../../docs/requirements/access.md)
 
-The [realm](../../infrastructure/keycloak/prompt-manager-realm.json), [Next.js login](../../services/frontend/app/auth/) and [FastAPI checks](../../services/web/src/app/modules/access/) protect the shared task list. The landing page offers login and self-registration. A temporary new account successfully signed in and received a 403 on admin-only deletion. Both roles can read and create tasks. Only admins can delete. [Token tests](../../services/web/tests/test_access.py) and the [Compose smoke test](../../tests/compose_smoke.py) passed. Grafana still uses local login.
+The [realm](../../infrastructure/keycloak/prompt-manager-realm.json), [Next.js login](../../services/frontend/app/auth/) and [FastAPI checks](../../services/web/src/app/modules/access/) protect the shared task list. The landing page offers login and self-registration. A temporary new account successfully signed in and received a 403 on admin-only deletion. Both roles can read and create tasks. Only admins can delete. [Token tests](../../services/web/tests/test_access.py) and the [Compose smoke test](../../tests/compose_smoke.py) passed. Grafana uses Keycloak and restricts dashboard access to application admins.
 
 - [x] **ACC-01** Protect all product routes, including discovery.
   1. Configure a Keycloak realm, web client, API audience, user and admin roles, callback URLs and test accounts. Keep secrets outside Git.

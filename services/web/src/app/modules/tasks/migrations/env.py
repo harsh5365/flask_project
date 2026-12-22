@@ -1,7 +1,7 @@
 """Alembic environment for task module schema migrations."""
 
 from logging.config import fileConfig
-import os
+from app.modules.tasks.configurations.database import database_url
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -14,9 +14,7 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.getenv("TASKS_DATABASE_URL")
-if database_url:
-    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+config.set_main_option("sqlalchemy.url", database_url().replace("%", "%%"))
 
 target_metadata = Base.metadata
 

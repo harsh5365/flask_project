@@ -1,0 +1,14 @@
+apiVersion: 1
+datasources:
+  - name: Reporting
+    uid: reporting
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    user: reporting
+    jsonData:
+      database: tasks
+      sslmode: disable
+      postgresVersion: 1700
+    secureJsonData:
+      password: $REPORT_PASSWORD

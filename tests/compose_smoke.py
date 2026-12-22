@@ -17,6 +17,7 @@ site = "http://127.0.0.1:3000"
 issuer = "http://127.0.0.1:8080/realms/prompt-manager"
 oidc = issuer + "/protocol/openid-connect"
 api = "http://web:8000"
+grafana = "http://127.0.0.1:3001"
 
 
 class ManualRedirects(HTTPRedirectHandler):
@@ -29,7 +30,7 @@ def browser():
 
 
 def send(client, url, *, data=None, headers=None, method=None, status=200):
-    internal = url.replace(site, "http://frontend:3000").replace(
+    internal = url.replace(grafana, "http://grafana:3000").replace(site, "http://frontend:3000").replace(
         "http://127.0.0.1:8080", "http://keycloak:8080"
     )
     if isinstance(data, dict):
@@ -46,7 +47,7 @@ def send(client, url, *, data=None, headers=None, method=None, status=200):
         return response.read().decode()
 
 
-def login(client, url, role):
+def login(client, url, role, callback=site + "/auth/callback"):
     assert url.startswith(oidc + "/auth?")
     form = send(client, url)
     action = html.unescape(re.search(r'<form[^>]*action="([^"]+)"', form)[1])
@@ -55,7 +56,7 @@ def login(client, url, role):
         "username": "demo-" + role,
         "password": os.environ[f"DEMO_{role.upper()}_PASSWORD"],
     }, status=302)
-    assert location.startswith(site + "/auth/callback?")
+    assert location.startswith(callback + "?")
     return location
 
 
@@ -125,4 +126,28 @@ assert task not in json.loads(send(client, tasks, headers=user))
 assert json.loads(send(client, "http://grafana:3000/api/health"))["database"] == "ok"
 assert json.loads(send(client, "http://elasticsearch:9200/_cluster/health"))["status"] in {"yellow", "green"}
 assert json.loads(send(client, issuer + "/.well-known/openid-configuration"))["issuer"] == issuer
-print("Keycloak registration form, PKCE, roles, task CRUD, authenticated UI and service checks passed.")
+send(client, api + "/prompts?q=test", status=401)
+send(client, api + "/prompts/" + str(uuid4()), headers=user, status=404)
+send(client, grafana + "/api/search", status=401)
+for role in ("user", "admin"):
+    session = browser()
+    callback = grafana + "/login/generic_oauth"
+    auth = send(session, callback, status=302)
+    redirect = login(session, auth, role, callback)
+    send(session, redirect, status=302)
+    if role == "user":
+        send(session, grafana + "/api/search", status=401)
+        send(session, grafana + "/api/ds/query", data=b"{}", status=401,
+             headers={"Content-Type": "application/json"})
+        continue
+    dashboards = json.loads(send(session, grafana + "/api/search?type=dash-db"))
+    assert len([d for d in dashboards if d["uid"].startswith("pm-")]) == 9
+    for view in ("balances", "activity"):
+        query = {"queries": [{"datasource": {"uid": "reporting", "type": "postgres"},
+                              "refId": "A", "format": "table",
+                              "rawSql": f"SELECT * FROM analytics.{view} LIMIT 1"}]}
+        result = json.loads(send(session, grafana + "/api/ds/query",
+                                 data=json.dumps(query).encode(),
+                                 headers={"Content-Type": "application/json"}))
+        assert "error" not in result["results"]["A"]
+print("Keycloak, task CRUD, prompt authorization, UI, Grafana roles and reporting passed.")

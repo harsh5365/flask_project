@@ -27,6 +27,8 @@ def main() -> None:
         from alembic.config import Config
 
         config = Config(str(Path(__file__).parent / "modules/tasks/configurations/alembic.ini"))
+        locations = config.get_main_option("version_locations").split()
+        config.set_main_option("version_locations", " ".join(str(Path(p).resolve()) for p in locations))
         if args.database_command == "upgrade":
             command.upgrade(config, "head")
         elif args.database_command == "revision":

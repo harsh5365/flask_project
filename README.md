@@ -6,7 +6,7 @@ Run the local stack with Docker Compose from the repository root. The setup belo
 (
   umask 077
   touch .env
-  for key in POSTGRES_PASSWORD GRAFANA_PASSWORD KEYCLOAK_ADMIN_PASSWORD DEMO_USER_PASSWORD DEMO_ADMIN_PASSWORD; do
+  for key in POSTGRES_PASSWORD REPORT_PASSWORD GRAFANA_PASSWORD KEYCLOAK_ADMIN_PASSWORD DEMO_USER_PASSWORD DEMO_ADMIN_PASSWORD; do
     if ! grep -q "^${key}=" .env; then
       printf '\n%s=%s\n' "$key" "$(openssl rand -hex 24)" >> .env
     fi
@@ -21,14 +21,14 @@ docker compose run --rm smoke
 | --- | --- | --- |
 | Next.js | [Task list](http://127.0.0.1:3000) | `frontend:3000` |
 | FastAPI | [API docs](http://127.0.0.1:8000/docs) | `web:8000` |
-| PostgreSQL | Internal only | `postgres:5432` |
+| PostgreSQL | `127.0.0.1:5432` | `postgres:5432` |
 | Elasticsearch | Internal only | `elasticsearch:9200` |
 | Keycloak | [Admin console](http://127.0.0.1:8080/admin/) | `keycloak:8080` |
 | Grafana | [Grafana](http://127.0.0.1:3001) | `grafana:3000` |
 
-Sign in to Grafana as `admin` with `GRAFANA_PASSWORD` from `.env`. Keep the file private. These passwords initialize new volumes. Editing the file alone does not rotate existing credentials.
+Sign in to Grafana through Keycloak as `demo-admin`. The application admin role grants Viewer access. Basic login is disabled. `GRAFANA_PASSWORD` initializes the local server administrator and `REPORT_PASSWORD` authenticates the read-only PostgreSQL role. Keep the file private. These passwords initialize new volumes. Editing the file alone does not rotate existing credentials.
 
-Keycloak runs in development mode with its own embedded database. Sign in to the admin console as `admin` with `KEYCLOAK_ADMIN_PASSWORD` from `.env`. The [development realm](infrastructure/keycloak/prompt-manager-realm.json) imports on first startup. Keycloak skips existing realms. Apply subsequent changes through the admin console or CLI. For an existing realm without registration, add `user` to the default roles under **Realm settings → User registration** and enable **User registration** under **Realm settings → Login**.
+Keycloak runs in development mode with its own embedded database. Sign in to the admin console as `admin` with `KEYCLOAK_ADMIN_PASSWORD` from `.env`. The [development realm](infrastructure/keycloak/prompt-manager-realm.json) imports on first startup. Keycloak skips existing realms. Apply subsequent changes through the admin console or CLI. For an existing realm missing Grafana, import the `grafana` client object from the realm file through **Clients → Import client** before running smoke checks. For an existing realm without registration, add `user` to the default roles under **Realm settings → User registration** and enable **User registration** under **Realm settings → Login**.
 
 ### Sign in to the application
 
@@ -47,9 +47,23 @@ FastAPI checks signed access tokens against the realm issuer, `prompt-api` audie
 
 The smoke container exercises both accounts without passing their passwords to the application services. Run backend token tests from `services/web` with `uv run python -m unittest discover -s tests`.
 
-Next.js calls FastAPI server-side using `API_URL`. FastAPI runs Alembic migrations after PostgreSQL is ready. The database and user are both named `tasks`. The PostgreSQL volume starts empty. Existing SQLite data stays separate.
+Next.js calls FastAPI server-side using `API_URL`. FastAPI runs Alembic migrations after PostgreSQL is ready. The database and user are both named `tasks`. The task API, prompts, outbox and reporting share PostgreSQL. The database port is bound to loopback for local development.
 
-Elasticsearch runs as a single node with authentication disabled for local development. Grafana starts without dashboards or data sources. The task API uses PostgreSQL only. Redis is deferred.
+Elasticsearch runs as a single node with authentication disabled for local development. Redis brokers five Celery queues. The first start downloads Ollama and both Qwen models into a named volume. Track progress with `docker compose logs -f models`. Only indexing depends on model setup. The execution and email workers are reserved for future product jobs.
+
+### Architecture checks
+
+The [backend guide](services/web/README.md) covers versioned prompt endpoints and PostgreSQL tests. Run the following from the repository root with the stack ready.
+
+```sh
+docker compose run --rm smoke
+docker compose exec -T web python - < tests/index_smoke.py
+docker compose exec maintenance celery -A app.worker inspect active_queues
+```
+
+The index check creates and removes a unique test index. To verify isolation on a development stack, run `docker compose pause email`, run `docker compose exec -T web python - < tests/queue_smoke.py`, then run `docker compose unpause email`. To check recovery, stop indexing with `docker compose stop indexing`, run `docker compose exec -T web python - < tests/worker_smoke.py` and start it in a second terminal with `docker compose start indexing` when prompted.
+
+Grafana provisions nine dashboards against the reporting views. These show event counts as each producer comes online. Credit balances read directly from committed data. Scheduled refreshes update daily activity every 30 seconds by default. Set `REPORT_SECONDS` in `.env` to adjust the interval.
 
 ## Manage services
 
@@ -64,12 +78,12 @@ docker compose exec elasticsearch curl -fsS localhost:9200/_cluster/health
 docker compose down
 ```
 
-Named volumes preserve PostgreSQL, Elasticsearch, Keycloak and Grafana data across `docker compose down`.
+Named volumes preserve PostgreSQL, Elasticsearch, Keycloak, Redis, Ollama and Grafana data across `docker compose down`.
 
 ## Develop outside Docker
 
-- Start Keycloak with `docker compose up -d --wait keycloak` after initializing the passwords above.
-- Follow the [backend guide](services/web/README.md) from `services/web`. Local development defaults to SQLite in that directory.
+- Start PostgreSQL and Keycloak with `docker compose up -d --wait postgres keycloak` after initializing the passwords above.
+- Follow the [backend guide](services/web/README.md) from `services/web`. Local development uses the same PostgreSQL volume as Compose.
 - From `services/frontend`, run `npm ci` then `npm run dev` with Node.js 24. Run `npm run typecheck` to check the strict TypeScript frontend. The UI defaults to `http://127.0.0.1:8000` for API calls.
 
 Each application directory has its own Dockerfile and dependency lockfile. The other services use upstream images configured in [compose.yaml](compose.yaml).

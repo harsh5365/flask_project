@@ -1,10 +1,22 @@
+x-worker: &worker
+  image: ai_demo-web
+  pull_policy: never
+  environment: &database
+    TASKS_DATABASE_URL: postgresql+psycopg://tasks@postgres:5432/tasks
+    PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  depends_on: &dependencies
+    web:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   web:
+    image: ai_demo-web
     build: ./services/web
     environment:
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
-      TASKS_DATABASE_URL: postgresql+psycopg://tasks@postgres:5432/tasks
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      <<: *database
     depends_on:
       keycloak:
         condition: service_healthy
@@ -18,7 +30,75 @@ services:
       timeout: 5s
       retries: 12
 
+  indexing:
+    <<: *worker
+    command: celery -A app.worker worker -Q indexing --concurrency=1 -l INFO
+    depends_on:
+      <<: *dependencies
+      elasticsearch:
+        condition: service_healthy
+      models:
+        condition: service_completed_successfully
+
+  execution:
+    <<: *worker
+    command: celery -A app.worker worker -Q execution --concurrency=1 -l INFO
+
+  analytics:
+    <<: *worker
+    command: celery -A app.worker worker -Q analytics --concurrency=1 -l INFO
+
+  email:
+    <<: *worker
+    command: celery -A app.worker worker -Q email --concurrency=1 -l INFO
+
+  maintenance:
+    <<: *worker
+    command: celery -A app.worker worker -Q maintenance --concurrency=1 -l INFO
+
+  scheduler:
+    <<: *worker
+    environment:
+      <<: *database
+      REPORT_SECONDS: ${REPORT_SECONDS:-30}
+    command: celery -A app.worker beat -s /tmp/schedule -l INFO
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 20
+
+  models:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for model in qwen3:4b qwen3-embedding:0.6b; do
+          ollama show "$$model" >/dev/null 2>&1 || ollama pull "$$model"
+        done
+
   postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: tasks
@@ -99,13 +179,43 @@ services:
       - ./tests:/tests:ro
     command: python /tests/compose_smoke.py
 
+  reporting:
+    image: ai_demo-web
+    pull_policy: never
+    command: python -m app.modules.analytics.provision
+    environment:
+      <<: *database
+      REPORT_PASSWORD: ${REPORT_PASSWORD:?Set REPORT_PASSWORD in .env}
+    depends_on:
+      web:
+        condition: service_healthy
+
   grafana:
+    depends_on:
+      reporting:
+        condition: service_completed_successfully
     image: grafana/grafana:12.3.0
     environment:
+      REPORT_PASSWORD: ${REPORT_PASSWORD}
+      GF_SERVER_ROOT_URL: http://127.0.0.1:3001
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: Keycloak
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: http://127.0.0.1:8080/realms/prompt-manager/protocol/openid-connect/auth
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: http://keycloak:8080/realms/prompt-manager/protocol/openid-connect/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: http://keycloak:8080/realms/prompt-manager/protocol/openid-connect/userinfo
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(roles[*], 'admin') && 'Viewer'"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in .env}
     ports:
       - "127.0.0.1:3001:3000"
     volumes:
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/grafana/dashboards:/etc/grafana/reports:ro
       - grafana_data:/var/lib/grafana
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
@@ -122,3 +232,5 @@ volumes:
   elasticsearch_data:
   grafana_data:
   keycloak_data:
+  redis_data:
+  ollama_data:

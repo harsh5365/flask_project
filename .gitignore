@@ -13,7 +13,9 @@ wheels/
 .env.local
 node_modules/
 .next/
-/services/web/tasks.db
+*.db
+*.sqlite
+*.sqlite3
 
 /services/frontend/next-env.d.ts
 *.tsbuildinfo
