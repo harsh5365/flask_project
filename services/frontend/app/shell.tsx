@@ -1,3 +1,4 @@
+import { ThemeToggle } from "./theme-toggle";
 import { Brand } from "./shell-brand";
 import { LogOut } from "lucide-react";
 import { redirect } from "next/navigation";
@@ -19,6 +20,7 @@ export async function Header() {
       <Brand />
       <form action={logout} className="account">
         <span>{session.name}</span>
+        <ThemeToggle />
         <button className="quiet" aria-label="Sign out" title="Sign out">
           <LogOut />
         </button>

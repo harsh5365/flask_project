@@ -10,6 +10,7 @@ import {
   Sparkle,
   Terminal,
 } from "lucide-react";
+import { ThemeToggle } from "./theme-toggle";
 import { Brand } from "./shell-brand";
 
 export default function Welcome({ failed }: { failed: boolean }) {
@@ -18,6 +19,7 @@ export default function Welcome({ failed }: { failed: boolean }) {
     <div className="welcome">
       <header>
         <Brand />
+        <ThemeToggle />
       </header>
       <main>
         <section>

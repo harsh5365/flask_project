@@ -9,7 +9,8 @@ from uuid import uuid4
 from compose_client import api, browser, grafana, issuer, login, oidc, send, site, token
 
 client = browser()
-assert "Log in" in send(client, site + "/")
+welcome = send(client, site + "/")
+assert "Log in" in welcome and "theme-toggle" in welcome
 signup = browser()
 assert 'href="/auth/login?signup=1">Sign up' in send(signup, site + "/")
 signup_url = send(signup, site + "/auth/login?signup=1", status=307)
@@ -30,6 +31,7 @@ assert send(client, callback, status=307) == "/"
 assert send(client, site + "/", status=307) == "/prompts"
 page = send(client, site + "/prompts")
 assert "Sign out" in page and "Shared tasks" not in page
+assert "theme-toggle" in page
 assert "My prompts" in page and "New prompt" in page and "Template preview" in page
 assert send(client, callback, status=307) == "/?login=failed"
 action = re.search(r'name="(\$ACTION_ID_[^"]+)"', page)[1]
