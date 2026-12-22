@@ -53,6 +53,18 @@ Next.js calls FastAPI server-side using `API_URL`. FastAPI runs Alembic migratio
 
 Elasticsearch runs as a single node with authentication disabled for local development. Redis brokers five Celery queues. The first start downloads Ollama and both Qwen models into a named volume. Track progress with `docker compose logs -f models`. Only indexing depends on model setup. The execution and email workers are reserved for future product jobs.
 
+### Sample prompts
+
+With the stack running, add 25 private templates to `demo-user` from the repository root.
+
+```sh
+docker compose run --rm smoke python /tests/seed_prompts.py
+```
+
+Append `--role admin` to target `demo-admin`. Sign in as the selected account and open [My prompts](http://127.0.0.1:3000/prompts). Each template has a `sample` tag, a category and preview variables. The seeder skips exact title matches in that account. Renaming a sample makes its original title available again.
+
+The [templates](tests/seed_prompts.py) are original examples inspired by the common uses described in [OpenAI’s ChatGPT usage study](https://openai.com/index/how-people-are-using-chatgpt/).
+
 ### Architecture checks
 
 The [backend guide](services/web/README.md) covers versioned prompt endpoints and PostgreSQL tests. Run the following from the repository root with the stack ready.
