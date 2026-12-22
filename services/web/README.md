@@ -36,6 +36,29 @@ All routes below require a Keycloak bearer token.
 - `PUT /prompts/{id}` replaces the current draft with a new version. Only the owner can save. Include `public` to keep a prompt published.
 - `GET /prompts/{id}` reads the latest authorized version.
 - `GET /prompts?q=...` combines keyword and vector results, then checks current access and version in PostgreSQL.
+- `GET /prompts/explore` lists current public prompts. Add `?featured=true` for curated entries.
+- `PUT /prompts/{id}/saved` and `DELETE /prompts/{id}/saved` add and remove a personal reference. `GET /prompts/saved` resolves references against current visibility. All three use the bookmarks list by default. Pass `?collection=work` for a personal named collection.
+- `POST /prompts/{id}/versions/{version}/fork` copies a public revision into a new private prompt with a source reference in its first change note.
+- `POST /prompts/{id}/versions/{version}/run` takes a JSON object mapping variable names to strings, such as `{"language":"French"}`. It runs the selected saved version on local Qwen and returns `output`. The API does not store the response or spend credits.
+
+### Administration
+
+The Keycloak admin role is required for all of these endpoints. An admin has the same prompt visibility as a regular user.
+
+- `GET /admin/analytics` returns event counts by type.
+- `PUT /admin/featured/{id}?enabled=true` features a public prompt. Making it private clears the flag.
+- `PUT /admin/grants/{uuid}?account={subject}&amount=5` adds positive whole credits and records the admin. Reuse the same UUID on retries. Conflicting reuse returns 409. The target is a Keycloak subject from the configured realm.
+- `GET /admin/models` and `PUT /admin/models/{model}?enabled=true` read and update platform model eligibility. Paid provider dispatch remains pending. Local runs are independent of this setting.
+
+### Access integration test
+
+From the repository root with Compose running and both models ready, run
+
+```sh
+docker compose exec -T -e LIVE_ACCESS_TEST=1 web sh -c 'TEST_DATABASE_URL="$DATABASE_URL" python -' < services/web/tests/test_visibility.py
+```
+
+The test keeps writes in a rollback transaction and indexes only the public revision in a disposable Elasticsearch index. This leaves a stale public hit after revocation without pausing other users’ indexing jobs.
 
 ## Structure
 

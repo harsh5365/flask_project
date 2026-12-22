@@ -44,3 +44,26 @@ class AccessTests(unittest.TestCase):
         account = self.provider.authenticate(self.token())
         self.assertEqual(account.subject, "test-account")
         self.assertFalse(account.admin)
+
+    def test_route_permissions(self) -> None:
+        from fastapi.testclient import TestClient
+        from app.app import create_app
+
+        app = create_app()
+        app.state.keycloak = self.provider
+        app.state.admin = Mock()
+        app.state.admin.analytics.return_value = {}
+        with TestClient(app) as client:
+            for path, methods in app.openapi()["paths"].items():
+                for method in methods:
+                    with self.subTest(path=path, method=method):
+                        self.assertEqual(client.request(method, path).status_code, 401)
+            for claims, status in (
+                ({"aud": "other"}, 401),
+                ({"exp": 1}, 401),
+                ({"realm_access": {"roles": ["other"]}}, 403),
+                ({}, 403),
+                ({"realm_access": {"roles": ["admin"]}}, 200),
+            ):
+                headers = {"Authorization": "Bearer " + self.token(**claims)}
+                self.assertEqual(client.get("/admin/analytics", headers=headers).status_code, status)

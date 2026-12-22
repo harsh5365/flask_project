@@ -15,6 +15,7 @@ import {
   Save,
   Trash2,
 } from "lucide-react";
+import PromptAccess from "./prompt-access";
 import { restore, save } from "./actions";
 import type { Message, Prompt } from "./types";
 
@@ -28,7 +29,7 @@ function lines(prompt: Prompt) {
   ];
 }
 
-export default function Editor({ history, editable }: { history: Prompt[]; editable: boolean }) {
+export default function Editor({ history, editable, bookmarked }: { history: Prompt[]; editable: boolean; bookmarked: boolean }) {
   const latest = history[0];
   const [title, setTitle] = useState(latest?.title ?? "");
   const [tags, setTags] = useState(latest?.tags.join(", ") ?? "");
@@ -303,7 +304,7 @@ export default function Editor({ history, editable }: { history: Prompt[]; edita
                 {shared ? "Shared" : "Private"}
                 <small>
                   {shared
-                    ? "All signed-in users can read every version."
+                    ? "Signed-in users can read, run and fork every version."
                     : "Only you can access this prompt."}
                 </small>
               </span>
@@ -374,6 +375,15 @@ export default function Editor({ history, editable }: { history: Prompt[]; edita
               </div>
             )}
           </article>
+          {snapshot && (
+            <PromptAccess
+              key={snapshot.version}
+              prompt={snapshot}
+              bookmarked={bookmarked}
+              values={Object.fromEntries(names.map((name) => [name, values[name] ?? ""]))}
+              dirty={dirty}
+            />
+          )}
           <a className="jump" href="#messages">
             <ArrowUp />
             Back to messages

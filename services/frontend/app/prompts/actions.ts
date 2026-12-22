@@ -32,3 +32,43 @@ export async function restore(id: string, version: number) {
   revalidatePath("/prompts");
   redirect("/prompts?id=" + id);
 }
+
+export type PromptOperation = "bookmark" | "remove" | "fork" | "run";
+
+export async function applyVersionAction(
+  id: string,
+  version: number,
+  operation: PromptOperation,
+  values: Record<string, string>,
+): Promise<{ error?: string; output?: string }> {
+  if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || !Number.isSafeInteger(version)) {
+    return { error: "Invalid prompt." };
+  }
+  const path = `/prompts/${id}`;
+  const revision = `${path}/versions/${version}`;
+  if (operation === "run") {
+    const response = await request(revision + "/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+      signal: AbortSignal.timeout(130000),
+    });
+    if (response.status === 503) return { error: "Local model unavailable." };
+    if (response.status === 422) return { error: "Check the variables and message length." };
+    if (!response.ok) return { error: "Prompt unavailable." };
+    const result: { output: string } = await response.json();
+    return result;
+  }
+  if (operation === "fork") {
+    const response = await request(revision + "/fork", { method: "POST" });
+    if (!response.ok) return { error: "Prompt unavailable." };
+    const fork: Prompt = await response.json();
+    revalidatePath("/prompts");
+    redirect("/prompts?id=" + fork.id);
+  }
+  if (operation !== "bookmark" && operation !== "remove") return { error: "Invalid action." };
+  const response = await request(path + "/saved", { method: operation === "bookmark" ? "PUT" : "DELETE" });
+  if (!response.ok) return { error: "Prompt unavailable." };
+  revalidatePath("/prompts");
+  return {};
+}

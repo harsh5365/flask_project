@@ -6,11 +6,14 @@ import type { Prompt } from "./types";
 
 export default function Library({
   items,
+  section,
   id,
 }: {
   items: Pick<Prompt, "id" | "title" | "tags" | "version" | "public">[];
   id?: string;
+  section: "mine" | "saved" | "explore" | "featured";
 }) {
+  const sections = { mine: "My prompts", saved: "Bookmarks", explore: "Explore", featured: "Featured" };
   const [query, setQuery] = useState("");
   const matches = items.filter((p) =>
     [p.title, ...p.tags].some((s) => s.toLowerCase().includes(query.trim().toLowerCase())),
@@ -18,7 +21,13 @@ export default function Library({
   return (
     <aside>
       <div className="row">
-        <h2>My prompts</h2>
+        <select
+          aria-label="Prompt library"
+          value={section}
+          onChange={(event) => window.location.assign("/prompts?view=" + event.target.value)}
+        >
+          {Object.entries(sections).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select>
         <a className="square" href="/prompts" aria-label="New prompt" title="New prompt">
           <Plus />
         </a>
@@ -33,9 +42,9 @@ export default function Library({
           onChange={(e) => setQuery(e.target.value)}
         />
       </label>
-      <nav aria-label="My prompts">
+      <nav aria-label={sections[section]}>
         {matches.map((p) => (
-          <a key={p.id} href={`/prompts?id=${p.id}`} aria-current={id === p.id ? "page" : undefined}>
+          <a key={p.id} href={`/prompts?view=${section}&id=${p.id}`} aria-current={id === p.id ? "page" : undefined}>
             {p.title}
             <small>
               {p.public ? <Globe2 /> : <LockKeyhole />}
@@ -47,7 +56,7 @@ export default function Library({
           <div className="empty">
             <Files />
             <strong>{items.length ? "No matches" : "No prompts yet"}</strong>
-            {items.length ? "Try a different title or tag." : "Your saved prompts will appear here."}
+            {items.length ? "Try a different title or tag." : "This list is empty."}
           </div>
         )}
       </nav>

@@ -1,0 +1,61 @@
+import re
+from uuid import UUID
+
+from app.modules.prompts.entities import Prompt
+from app.modules.prompts.message import Message
+from app.modules.prompts.repositories.prompt_repository import PromptRepository
+from app.modules.prompts.repositories.runner import Runner
+
+VARIABLE = re.compile(r"{{\s*([A-Za-z_][A-Za-z_0-9]*)\s*}}")
+
+
+class LibraryService:
+    def __init__(self, repository: PromptRepository, runner: Runner):
+        self.repository = repository
+        self.runner = runner
+
+    def explore(self, featured: bool) -> list[Prompt]:
+        return self.repository.explore(featured)
+
+    def saved(self, actor: str, collection: str) -> list[Prompt]:
+        return self.repository.saved(actor, collection)
+
+    def remember(self, actor: str, key: UUID, collection: str) -> bool:
+        return self.repository.remember(actor, key, collection)
+
+    def forget(self, actor: str, key: UUID, collection: str) -> None:
+        self.repository.forget(actor, key, collection)
+
+    def feature(self, key: UUID, enabled: bool) -> bool:
+        return self.repository.feature(key, enabled)
+
+    def fork(self, actor: str, key: UUID, version: int) -> Prompt | None:
+        return self.repository.fork(actor, key, version)
+
+    def run(
+        self, actor: str, key: UUID, version: int, values: dict[str, str]
+    ) -> str | None:
+        original = self.repository.revision(actor, key, version)
+        if original is None:
+            return None
+        rendered = []
+        remaining = 12000
+
+        def replace(match: re.Match[str]) -> str:
+            nonlocal remaining
+            value = values.get(match[1])
+            if value is None or len(value) > remaining:
+                raise ValueError("Missing variable or oversized input")
+            remaining -= len(value)
+            return value
+
+        for message in original.messages:
+            content = VARIABLE.sub(replace, message.content)
+            rendered.append(Message(message.role, content))
+        if len("\n".join(m.content for m in rendered)) > 12000:
+            raise ValueError("Oversized input")
+        output = self.runner.run(tuple(rendered))
+        # Generation can outlast the original sharing permission.
+        if self.repository.revision(actor, key, version) is None:
+            return None
+        return output

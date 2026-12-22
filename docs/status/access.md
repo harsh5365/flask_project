@@ -1,16 +1,16 @@
 # Accounts and visibility
 
-[Project status](../../status.md) · [Requirements and acceptance checks](../../docs/requirements/access.md)
+[Project status](../../status.md) · [Requirements and acceptance check](../requirements/access.md)
 
-The [realm](../../infrastructure/keycloak/prompt-manager-realm.json), [Next.js login](../../services/frontend/app/auth/) and [FastAPI checks](../../services/web/src/app/modules/access/) protect the prompt workspace. The landing page offers login and self-registration. Both roles can create prompts. Only owners can edit their prompts. [Token tests](../../services/web/tests/test_access.py) and the [Compose smoke test](../../tests/compose_smoke.py) passed. Grafana uses Keycloak and restricts dashboard access to application admins.
+**4 of 4 access requirements verified.** The application uses one configured Keycloak realm. Admins have the same access to other users’ prompts as regular users.
 
-- [x] **ACC-01** Protect all product routes, including discovery.
-  1. Configure a Keycloak realm, web client, API audience, user and admin roles, callback URLs and test accounts. Keep secrets outside Git.
-  2. Implement Next.js sign-in and logout using OpenID Connect over OAuth 2.0 Authorization Code with PKCE. Keep tokens server-side and use a secure HTTP-only session cookie.
-  3. Forward the Keycloak bearer access token on server reads and actions. Validate signature, issuer, audience and expiry in FastAPI. Identify accounts by issuer and subject. Enforce Keycloak grants on each protected route.
-  4. Update [Compose smoke coverage](../../tests/compose_smoke.py) for authenticated requests. Test login, logout, missing, expired and wrong-audience tokens (401) and insufficient roles (403).
-[Prompt API tests](../../services/web/tests/test_prompts.py) cover owner-only editing and restoration, private defaults and revocation across history, including for a non-owner admin. [Stale search tests](../../services/web/tests/test_architecture.py) cover outdated index hits. Execution, saved references and forks still need coverage.
+- [x] **ACC-01** The [realm](../../infrastructure/keycloak/prompt-manager-realm.json) supports login and self-registration. [Next.js](../../services/frontend/app/auth/) uses authorization code with PKCE and server-side tokens. [FastAPI](../../services/web/src/app/modules/access/) checks the issuer, subject, audience, client, signature, expiry and realm roles. [Route tests](../../services/web/tests/test_access.py) check anonymous requests across the API and distinguish invalid tokens (401) from insufficient privileges (403).
+- [x] **ACC-02** New prompts are private. Only the authenticated owner can revise or restore them. Signed-in users can discover public prompts, run selected versions with local Qwen and create independent private forks. The [editor controls](../../services/frontend/app/prompts/prompt-access.tsx), [library routes](../../services/web/src/app/modules/prompts/library_controller.py) and [ownership tests](../../services/web/tests/test_prompts.py) cover this flow.
+- [x] **ACC-03** The [PostgreSQL repository](../../services/web/src/app/modules/prompts/repositories/sql_prompt_repository.py) checks current visibility for reads, history, Explore, featured lists, bookmarks, personal collections and forks. [Search](../../services/web/src/app/modules/prompts/services/prompt_service.py) filters stale hits. [Local execution](../../services/web/src/app/modules/prompts/services/library_service.py) checks access before generation and again before returning output.
+- [x] **ACC-04** The [admin API](../../services/web/src/app/modules/access/admin_controller.py) restricts event totals, credit grants and platform model settings to admins. The [featured prompt endpoint](../../services/web/src/app/modules/prompts/library_controller.py) requires the same role. [Direct API tests](../../services/web/tests/test_visibility.py) exercise both roles. [Compose smoke](../../tests/compose_smoke.py) checks Keycloak authorization and [Grafana](analytics/grafana.md) access.
 
-- [ ] **ACC-02** Set ownership from the authenticated account. Default new prompts to private. Test owner edits, signed-in public reads and runs, and denied edits by other users.
-- [ ] **ACC-03** Check current database visibility before exposing any prompt metadata, history or run. Test search, Explore, saved references and direct links with a stale index. Preserve independent forks.
-- [ ] **ACC-04** Require the Keycloak application admin role for analytics, curation, grants and platform model controls. Test direct API calls and [Grafana access](analytics/grafana.md) with both roles.
+## Revocation acceptance check
+
+The [live test](../../services/web/tests/test_visibility.py) uses a disposable Elasticsearch index and an outer PostgreSQL transaction. Workers cannot see the pending jobs, so only the public version reaches the index. A second user bookmarks, forks and runs the shared prompt. After the owner makes it private, the raw index still matches. The API returns no search result, saved reference or Explore entry, and returns 404 for the original, history and known version run. The reader retains the fork. Additional tests cover revocation during generation, a named collection, featured status and non-owner admins.
+
+See the [run instructions](../../services/web/README.md#access-integration-test). The access checks use local execution. Paid providers, credit settlement and run history remain tracked under [execution](execution.md) and [funding](credits-and-keys.md).

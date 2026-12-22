@@ -15,6 +15,7 @@ export async function request(path: string, options: RequestInit = {}) {
     headers,
   });
   if (response.status === 401) redirect("/auth/login");
+  if (path.endsWith("/run") && response.status === 503) return response;
   if (path.startsWith("/prompts") && [404, 422].includes(response.status)) return response;
   if (!response.ok && !(path === "/me" && response.status === 403)) throw new Error("API request failed");
   return response;

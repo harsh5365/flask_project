@@ -179,3 +179,5 @@ ins { background: var(--mint); }
   .account span { display: none; }
   .search input[type=search] { font-size: 1rem; }
 }
+aside .row select { max-width: calc(100% - 54px); font-weight: 600; }
+.version-actions { display: flex; flex-wrap: wrap; gap: 8px; }

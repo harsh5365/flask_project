@@ -23,6 +23,13 @@ send(client, api + "/prompts/mine", headers={"Authorization": "Bearer invalid"},
 user, admin = token("user"), token("admin")
 assert not json.loads(send(client, api + "/me", headers=user))["admin"]
 assert json.loads(send(client, api + "/me", headers=admin))["admin"]
+for route in ("/admin/analytics", "/admin/models"):
+    send(client, api + route, status=401)
+    send(client, api + route, headers=user, status=403)
+    send(client, api + route, headers=admin)
+for route in ("/prompts/explore", "/prompts/saved"):
+    send(client, api + route, status=401)
+    send(client, api + route, headers=user)
 send(client, api + "/tasks", headers=user, status=404)
 assert not any(path.startswith("/tasks") for path in json.loads(send(client, api + "/openapi.json"))["paths"])
 auth_url = send(client, site + "/auth/login", status=307)
@@ -31,7 +38,7 @@ assert send(client, callback, status=307) == "/"
 assert send(client, site + "/", status=307) == "/prompts"
 page = send(client, site + "/prompts")
 assert "Sign out" in page and "Shared tasks" not in page
-assert "theme-toggle" in page
+assert "theme-toggle" in page and "Explore" in page and "Bookmarks" in page
 assert "My prompts" in page and "New prompt" in page and "Template preview" in page
 assert send(client, callback, status=307) == "/?login=failed"
 action = re.search(r'name="(\$ACTION_ID_[^"]+)"', page)[1]

@@ -6,11 +6,17 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.database import create_database
+from app.modules.access.admin_controller import router as admin_router
 from app.modules.access.controller import router as access_router
 from app.modules.access.keycloak import Keycloak
+from app.modules.access.repositories.sql_admin_repository import SQLAdminRepository
+from app.modules.access.services.admin_service import AdminService
 from app.modules.prompts.controller import router as prompts_router
+from app.modules.prompts.library_controller import router as library_router
 from app.modules.prompts.repositories.elastic_index import ElasticIndex
+from app.modules.prompts.repositories.ollama_runner import OllamaRunner
 from app.modules.prompts.repositories.sql_prompt_repository import SQLPromptRepository
+from app.modules.prompts.services.library_service import LibraryService
 from app.modules.prompts.services.prompt_service import PromptService
 
 
@@ -27,7 +33,12 @@ def create_app(test_config: dict | None = None) -> FastAPI:
             engine.dispose()
 
     app = FastAPI(title="Prompt Manager", lifespan=lifespan)
-    app.state.prompts = PromptService(SQLPromptRepository(engine), ElasticIndex())
+    repository = SQLPromptRepository(engine)
+    app.state.prompts = PromptService(repository, ElasticIndex())
+    app.state.library = LibraryService(repository, OllamaRunner())
+    app.state.admin = AdminService(SQLAdminRepository(engine))
+    app.include_router(admin_router)
+    app.include_router(library_router)
     app.include_router(prompts_router)
     app.state.keycloak = Keycloak()
     app.include_router(access_router)
