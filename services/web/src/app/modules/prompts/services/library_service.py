@@ -2,6 +2,7 @@ import re
 from uuid import UUID
 
 from app.modules.prompts.entities import Prompt
+from app.modules.prompts.library_state import LibraryState
 from app.modules.prompts.message import Message
 from app.modules.prompts.repositories.prompt_repository import PromptRepository
 from app.modules.prompts.repositories.runner import Runner
@@ -14,8 +15,10 @@ class LibraryService:
         self.repository = repository
         self.runner = runner
 
-    def explore(self, featured: bool) -> list[Prompt]:
-        return self.repository.explore(featured)
+    def explore(
+        self, featured: bool, query: str, actor: str | None
+    ) -> list[Prompt]:
+        return self.repository.explore(featured, query.strip(), actor)
 
     def saved(self, actor: str, collection: str) -> list[Prompt]:
         return self.repository.saved(actor, collection)
@@ -59,3 +62,15 @@ class LibraryService:
         if self.repository.revision(actor, key, version) is None:
             return None
         return output
+
+    def collections(self, actor: str) -> list[str]:
+        return self.repository.collections(actor)
+
+    def state(self, actor: str, key: UUID) -> LibraryState | None:
+        return self.repository.state(actor, key)
+
+    def star(self, actor: str, key: UUID, enabled: bool) -> bool:
+        return self.repository.star(actor, key, enabled)
+
+    def report(self, actor: str, key: UUID, version: int, reason: str) -> bool:
+        return self.repository.report(actor, key, version, reason.strip())

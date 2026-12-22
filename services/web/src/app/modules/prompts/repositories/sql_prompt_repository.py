@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Connection, Engine, Row, text
 
 from app.modules.prompts.entities import Prompt
+from app.modules.prompts.library_state import LibraryState
 from app.modules.prompts.message import Message
 
 SELECT = """
@@ -184,17 +185,25 @@ class SQLPromptRepository:
                 f"Forked from {key} v{version}",
             )
 
-    def explore(self, featured: bool) -> list[Prompt]:
+    def explore(
+        self, featured: bool, query: str, actor: str | None
+    ) -> list[Prompt]:
         with self.engine.connect() as db:
             rows = db.execute(
                 text(
                     SELECT
                     + """
-                WHERE p.version=v.version AND public AND (NOT :featured OR p.featured)
+                WHERE p.version=v.version AND (public OR p.owner_id=:actor)
+                  AND (NOT :featured OR p.featured)
+                  AND (:query = '' OR strpos(lower(v.title), lower(:query)) > 0
+                       OR EXISTS (
+                           SELECT 1 FROM unnest(v.tags) AS tag
+                           WHERE strpos(lower('#' || tag), lower(:query)) > 0
+                       ))
                 ORDER BY p.featured DESC, v.created_at DESC, p.id
             """
                 ),
-                {"featured": featured},
+                {"featured": featured, "query": query, "actor": actor},
             )
             return [snapshot(row) for row in rows]
 
@@ -255,3 +264,81 @@ class SQLPromptRepository:
                     {"id": key, "enabled": enabled},
                 )
             )
+
+    def collections(self, actor: str) -> list[str]:
+        with self.engine.connect() as db:
+            return list(db.scalars(
+                text("""
+                    SELECT DISTINCT s.collection FROM prompts.saved s
+                    JOIN prompts.prompt p ON p.id=s.prompt_id
+                    WHERE s.account_id=:actor AND s.collection <> 'bookmarks'
+                      AND (p.public OR p.owner_id=:actor)
+                    ORDER BY s.collection
+                """),
+                {"actor": actor},
+            ))
+
+    def state(self, actor: str, key: UUID) -> LibraryState | None:
+        with self.engine.connect() as db:
+            row = db.execute(
+                text("""
+                    SELECT owner_id=:actor AS owned,
+                        ARRAY(SELECT collection FROM prompts.saved
+                              WHERE prompt_id=p.id AND account_id=:actor
+                              ORDER BY collection) AS saved_in,
+                        CASE WHEN public THEN (SELECT count(*) FROM prompts.star
+                              WHERE prompt_id=p.id) ELSE 0 END AS stars,
+                        public AND EXISTS(SELECT FROM prompts.star
+                              WHERE prompt_id=p.id AND account_id=:actor) AS starred,
+                        ARRAY(SELECT version FROM prompts.report
+                              WHERE prompt_id=p.id AND account_id=:actor
+                              ORDER BY version) AS reported_versions
+                    FROM prompts.prompt p
+                    WHERE p.id=:id AND (public OR owner_id=:actor)
+                """),
+                {"actor": actor, "id": key},
+            ).first()
+            if row is None:
+                return None
+            return LibraryState(
+                row.owned, tuple(row.saved_in), row.stars, row.starred,
+                tuple(row.reported_versions),
+            )
+
+    def star(self, actor: str, key: UUID, enabled: bool) -> bool:
+        with self.engine.begin() as db:
+            params = {"actor": actor, "id": key}
+            if not db.scalar(
+                text("SELECT public FROM prompts.prompt WHERE id=:id FOR SHARE"),
+                params,
+            ):
+                return False
+            statement = (
+                "INSERT INTO prompts.star (prompt_id, account_id) "
+                "VALUES (:id, :actor) ON CONFLICT DO NOTHING"
+                if enabled else
+                "DELETE FROM prompts.star WHERE prompt_id=:id AND account_id=:actor"
+            )
+            db.execute(text(statement), params)
+            return True
+
+    def report(self, actor: str, key: UUID, version: int, reason: str) -> bool:
+        with self.engine.begin() as db:
+            params = {"id": key, "actor": actor, "version": version, "reason": reason}
+            if not db.scalar(
+                text("""
+                    SELECT p.public FROM prompts.prompt p
+                    JOIN prompts.version v ON v.prompt_id=p.id
+                    WHERE p.id=:id AND v.version=:version FOR SHARE OF p
+                """),
+                params,
+            ):
+                return False
+            db.execute(
+                text("""
+                    INSERT INTO prompts.report (prompt_id, version, account_id, reason)
+                    VALUES (:id, :version, :actor, :reason) ON CONFLICT DO NOTHING
+                """),
+                params,
+            )
+            return True

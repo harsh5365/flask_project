@@ -36,7 +36,10 @@ All routes below require a Keycloak bearer token.
 - `PUT /prompts/{id}` replaces the current draft with a new version. Only the owner can save. Include `public` to keep a prompt published.
 - `GET /prompts/{id}` reads the latest authorized version.
 - `GET /prompts?q=...` combines keyword and vector results, then checks current access and version in PostgreSQL.
-- `GET /prompts/explore` lists current public prompts. Add `?featured=true` for curated entries.
+- `GET /prompts/explore` lists current public prompts. Use `q` for case-insensitive title or tag matches, including `#tag` (encode the hash as `%23`). Use `include_mine=true` for global search including the caller’s private prompts. The `featured=true` filter always returns only curated public prompts.
+- `GET /prompts/collections` lists the caller’s named collections with visible items. `GET /prompts/{id}/library` returns ownership, saved list names, star count, the caller’s star status and their reported version numbers.
+- `PUT /prompts/{id}/star` and `DELETE /prompts/{id}/star` set and clear the caller’s star on a public prompt.
+- `POST /prompts/{id}/versions/{version}/report` records a private report on a public revision. Supply a nonblank `reason` of up to 1,000 characters. Repeated requests retain the first report for that account and revision.
 - `PUT /prompts/{id}/saved` and `DELETE /prompts/{id}/saved` add and remove a personal reference. `GET /prompts/saved` resolves references against current visibility. All three use the bookmarks list by default. Pass `?collection=work` for a personal named collection.
 - `POST /prompts/{id}/versions/{version}/fork` copies a public revision into a new private prompt with a source reference in its first change note.
 - `POST /prompts/{id}/versions/{version}/run` takes a JSON object mapping variable names to strings, such as `{"language":"French"}`. It runs the selected saved version on local Qwen and returns `output`. The API does not store the response or spend credits.

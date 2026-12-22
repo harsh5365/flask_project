@@ -41,7 +41,12 @@ Open [Prompt Manager](http://127.0.0.1:3000/) using the exact host shown so the 
 
 The application admin role is separate from Keycloak administration. Use **Sign out** and confirm in Keycloak before switching accounts. These accounts and HTTP settings are for local development only.
 
-Signing in opens [My prompts](http://127.0.0.1:3000/prompts). Use the sidebar to search your titles and tags. Add a system message such as `Translate into {{language}}` and a user message. Enter a language in the preview. Saving keeps the template and discards preview values. Prompts start private. Sharing makes every revision available to signed-in users through Explore and direct links. They can bookmark, run or fork a revision. Making the original private hides it from others and leaves independent copies intact. Select a previous version to compare it with the latest or restore it as a new version.
+Signing in opens [My prompts](http://127.0.0.1:3000/prompts). Use the sidebar for My prompts and Bookmarks. Press `/` or use the header search to find your own and public prompts by title or tag. Press Enter for all matches. Explore and Featured show public prompts only.
+
+- **Create a prompt.** Select **New prompt**, add a system message such as `Translate into {{language}}` and a user message, then enter a language in the preview. Saving keeps the template and discards preview values.
+- **Control access.** Prompts start private. Switch to **Public** and save to make every revision available to signed-in users automatically. Making the prompt private again revokes access to its history. Independent forks remain available to their owners.
+- **Organize prompts.** Open a saved prompt and select **Collections** to create a private list or toggle membership in existing lists. Open **Bookmarks** to browse them. Each list follows the latest version, and empty lists disappear. A bookmark is independent of these lists.
+- **Work with versions.** Choose an earlier version to compare it with the latest, run it locally or restore it as a new version. You can star a public prompt, fork a selected revision into a private copy or report that revision with a reason. Reports are stored privately.
 
 Use the library selector to switch between My prompts, Bookmarks, Explore and Featured. **Run locally** sends a saved revision and its preview values to Qwen through Ollama. Local runs do not spend credits or save history. The [API guide](services/web/README.md#administration) covers admin controls and access tests.
 

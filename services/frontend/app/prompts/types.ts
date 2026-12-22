@@ -8,3 +8,17 @@ export type Prompt = {
   tags: string[];
   note: string | null;
 };
+
+export function libraryItem({ id, title, tags, version, public: shared }: Prompt) {
+  return { id, title, tags, version, public: shared };
+}
+
+export type LibraryItem = ReturnType<typeof libraryItem>;
+
+export type LibraryState = {
+  owned: boolean;
+  saved_in: string[];
+  stars: number;
+  starred: boolean;
+  reported_versions: number[];
+};

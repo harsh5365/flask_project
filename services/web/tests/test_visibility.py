@@ -49,6 +49,106 @@ class VisibilityTests(unittest.TestCase):
         app.state.admin = AdminService(SQLAdminRepository(scoped))
         self.client = self.enterContext(TestClient(app))
 
+    def test_two_collections_follow_restore_and_run_previous_revision(self) -> None:
+        client = self.client
+        draft = {
+            "title": "Translate", "tags": ["language"], "public": True,
+            "messages": [
+                {"role": "system", "content": "Use {{language}}"},
+                {"role": "user", "content": "Hello"},
+                {"role": "assistant", "content": "Hi"},
+                {"role": "user", "content": "Say good morning."},
+            ],
+        }
+        first = client.post("/prompts", json=draft).raise_for_status().json()
+        path = "/prompts/" + first["id"]
+        self.actor = self.reader
+        for name in ("work", "practice"):
+            client.put(path + "/saved", params={"collection": name}).raise_for_status()
+        self.assertEqual(client.get("/prompts/collections").json(), ["practice", "work"])
+        self.actor = self.owner
+        self.assertEqual(client.get("/prompts/collections").json(), [])
+        draft["messages"][0]["content"] = "Reply in {{language}}"
+        draft["note"] = "Clarify language"
+        second = client.put(path, json=draft).raise_for_status().json()
+        third = client.post(path + "/versions/1/restore").raise_for_status().json()
+        self.assertEqual(third["version"], 3)
+        self.assertEqual(third["messages"], first["messages"])
+        self.actor = self.reader
+        for name in ("work", "practice"):
+            self.assertEqual(client.get("/prompts/saved", params={"collection": name}).json(), [third])
+        if os.getenv("LIVE_ACCESS_TEST"):
+            from app.modules.prompts.repositories.ollama_runner import OllamaRunner
+
+            self.runner.run.side_effect = OllamaRunner().run
+        for language in ("French", "Spanish"):
+            response = client.post(path + "/versions/2/run", json={"language": language})
+            self.assertTrue(response.raise_for_status().json()["output"].strip())
+            messages = self.runner.run.call_args.args[0]
+            self.assertEqual([m.role for m in messages], ["system", "user", "assistant", "user"])
+            self.assertEqual(messages[0].content, "Reply in " + language)
+        self.assertEqual(client.get(path + "/versions").json(), [third, second, first])
+        client.delete(path + "/saved?collection=work").raise_for_status()
+        self.assertEqual(client.get(path + "/library").json()["saved_in"], ["practice"])
+        self.actor = self.owner
+        client.put(path, json=draft | {"public": False}).raise_for_status()
+        self.actor = self.reader
+        self.assertEqual(client.get("/prompts/collections").json(), [])
+        self.assertEqual(client.get(path + "/library").status_code, 404)
+
+    def test_public_stars_and_reports(self) -> None:
+        client = self.client
+        draft = {"title": "Example", "body": "Example"}
+        item = client.post("/prompts", json=draft | {"public": True}).json()
+        path = "/prompts/" + item["id"]
+        report = path + "/versions/1/report"
+        self.actor = self.reader
+        reason = {"reason": "Spam"}
+        self.assertEqual(client.post(report, json={"reason": "  "}).status_code, 422)
+        self.assertEqual(client.post(path + "/versions/2/report", json=reason).status_code, 404)
+        for _ in range(2):
+            client.put(path + "/star").raise_for_status()
+            client.post(report, json=reason).raise_for_status()
+        state = client.get(path + "/library").raise_for_status().json()
+        self.assertEqual(state["stars"], 1)
+        self.assertTrue(state["starred"])
+        self.assertEqual(state["reported_versions"], [1])
+        self.actor = self.owner
+        state = client.get(path + "/library").json()
+        self.assertEqual(state["reported_versions"], [])
+        self.assertFalse(state["starred"])
+        self.actor = self.reader
+        client.delete(path + "/star").raise_for_status()
+        self.assertEqual(client.get(path + "/library").json()["stars"], 0)
+        self.actor = self.owner
+        client.put(path, json=draft).raise_for_status()
+        for self.actor in (self.owner, self.reader):
+            self.assertEqual(client.put(path + "/star").status_code, 404)
+            self.assertEqual(client.post(report, json=reason).status_code, 404)
+
+    def test_explore_search(self) -> None:
+        draft = {"title": "Review", "body": "Hello", "tags": ["Code_Review"]}
+        private = self.client.post("/prompts", json=draft).raise_for_status().json()
+        shared = self.client.post(
+            "/prompts", json=draft | {"public": True}
+        ).raise_for_status().json()
+
+        def search(query: str, include_mine: bool = False) -> list[dict]:
+            response = self.client.get(
+                "/prompts/explore", params={"q": query, "include_mine": include_mine}
+            )
+            return response.raise_for_status().json()
+
+        self.assertNotIn(private, search("code"))
+        self.assertIn(private, search("#Code_Review", True))
+        self.assertEqual(search("code", True).count(shared), 1)
+        self.actor = self.reader
+        self.assertNotIn(private, search("code", True))
+        self.assertIn(shared, search(" CODE_r "))
+        self.assertIn(shared, search("rev"))
+        self.assertNotIn(shared, search("%"))
+        self.assertNotIn(shared, search("Hello"))
+
     def test_revocation_with_frozen_index(self) -> None:
         client = self.client
         draft = {"title": str(uuid4()), "body": "Hello {{name}}"}

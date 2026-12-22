@@ -33,7 +33,7 @@ export async function restore(id: string, version: number) {
   redirect("/prompts?id=" + id);
 }
 
-export type PromptOperation = "bookmark" | "remove" | "fork" | "run";
+export type PromptOperation = "bookmark" | "remove" | "fork" | "run" | "star" | "unstar" | "report";
 
 export async function applyVersionAction(
   id: string,
@@ -66,8 +66,29 @@ export async function applyVersionAction(
     revalidatePath("/prompts");
     redirect("/prompts?id=" + fork.id);
   }
-  if (operation !== "bookmark" && operation !== "remove") return { error: "Invalid action." };
-  const response = await request(path + "/saved", { method: operation === "bookmark" ? "PUT" : "DELETE" });
+  let response: Response;
+  if (operation === "star" || operation === "unstar") {
+    response = await request(path + "/star", { method: operation === "star" ? "PUT" : "DELETE" });
+  } else if (operation === "report") {
+    if (typeof values.reason !== "string" || !values.reason.trim() || values.reason.length > 1000) {
+      return { error: "Enter a reason of up to 1,000 characters." };
+    }
+    response = await request(revision + "/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: values.reason.trim() }),
+    });
+  } else if (operation === "bookmark" || operation === "remove") {
+    const collection = values.collection ?? "bookmarks";
+    if (typeof collection !== "string" || !collection.trim() || collection.length > 100) {
+      return { error: "Enter a collection name of up to 100 characters." };
+    }
+    response = await request(`${path}/saved?collection=${encodeURIComponent(collection)}`, {
+      method: operation === "bookmark" ? "PUT" : "DELETE",
+    });
+  } else {
+    return { error: "Invalid action." };
+  }
   if (!response.ok) return { error: "Prompt unavailable." };
   revalidatePath("/prompts");
   return {};

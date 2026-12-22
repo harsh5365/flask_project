@@ -2,14 +2,14 @@
 
 [Product requirements](requirements.md) · [Local setup](README.md) · Reviewed 2026-12-22
 
-**10 of 42 confirmed requirements meet their acceptance checks (23.8%).** All five architecture checks passed. Each requirement has equal weight. Partial implementations and developer tools do not increase the count.
+**14 of 42 confirmed requirements meet their acceptance checks (33.3%).** All five architecture checks passed. Each requirement has equal weight. Partial implementations and developer tools do not increase the count.
 
 **Sharing and revocation are implemented.** In the [demo](requirements.md#first-end-to-end-demonstration), Alice can publish a versioned template. Bob can browse Explore, compare revisions, fork and run a saved version locally. Making the original private revokes access while preserving Bob’s fork. The full walkthrough still needs semantic search in the UI, funded provider runs, delivery and run reporting.
 
 ## Available for testing
 
-- **Prompt workspace.** [My prompts](services/frontend/app/prompts/library.tsx) filters by title or tag and switches between personal prompts, bookmarks, Explore and Featured. The [editor](services/frontend/app/prompts/editor.tsx) supports ordered messages, variable previews, change notes, highlighted differences and restore. Saving keeps the template and discards preview values. Restoring creates a new revision.
-- **Sample data.** The [seeder](tests/seed_prompts.py) created 25 private templates for `demo-user`. Search for `sample` in the sidebar. Running it again skipped all 25 matching titles. See [setup instructions](README.md#sample-prompts) for seeding either demo account.
+- **Prompt workspace.** [My prompts](services/frontend/app/prompts/library.tsx) and Bookmarks have local filters. The header searches owned and public prompts by title or tag. Bookmarks also lists personal collections. The [editor](services/frontend/app/prompts/editor.tsx) supports ordered messages, variable previews, change notes, highlighted differences and restore. Saving keeps the template and discards preview values. Restoring creates a new revision.
+- **Sample data.** The [seeder](tests/seed_prompts.py) created 25 private templates for `demo-user`. Search for `sample` in the header. Running it again skipped all 25 matching titles. See [setup instructions](README.md#sample-prompts) for seeding either demo account.
 - **Appearance.** The [theme switch](services/frontend/app/theme-toggle.tsx) is available on the welcome page and in the workspace. It follows the system theme by default, remembers overrides in browser storage and syncs changes across tabs.
 
 ## Document tree
@@ -40,8 +40,8 @@
 | --- | ---: | --- |
 | [Architecture](docs/status/architecture.md) | 5/5 | PostgreSQL, worker recovery, queue isolation, local models and reporting verified. |
 | [Access](docs/status/access.md) | 4/4 | Keycloak roles, owner controls, independent forks, local run permissions and immediate revocation verified. Admin checks cover analytics, curation, grants and model settings. |
-| [Prompts](docs/status/prompts.md) | 0/4 | Structured editor, variable preview, history, comparison and restore implemented. Local runs, personal references, bookmarks and forks work. Collection workflows, stars, reports and combined acceptance checks remain. |
-| [Discovery](docs/status/discovery.md) | 0/3 | [API search](services/web/src/app/modules/prompts/repositories/elastic_index.py) combines keyword and vector matches. User tags are separate from generated categories. The sidebar filters locally. Explore and Featured list public prompts. Creator and collection search, rankings and full acceptance testing remain. |
+| [Prompts](docs/status/prompts.md) | 4/4 | Verified templates, two collections following restore, local runs on a previous revision, independent forks, stars, bookmarks and reports. |
+| [Discovery](docs/status/discovery.md) | 0/3 | [API search](services/web/src/app/modules/prompts/repositories/elastic_index.py) combines keyword and vector matches. User tags are separate from generated categories. Header search matches titles and tags in PostgreSQL. Explore and Featured list public prompts. Creator and collection search, rankings and full acceptance testing remain. |
 | [Execution](docs/status/execution.md) | 0/4 | Local Qwen runs selected versions. OpenAI, Anthropic, streaming, queued execution and run history remain open. |
 | [Credits and keys](docs/status/credits-and-keys.md) | 0/4 | Admin grants and model eligibility settings persist. Signup allocations, caps, settlement and key management remain. |
 | [Delivery](docs/status/delivery.md) | 0/2 | No delivery jobs. |

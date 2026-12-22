@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import PromptAccess from "./prompt-access";
 import { restore, save } from "./actions";
-import type { Message, Prompt } from "./types";
+import type { LibraryState, Message, Prompt } from "./types";
 
 const variable = /\{\{\s*([A-Za-z_][A-Za-z_0-9]*)\s*\}\}/g;
 
@@ -29,8 +29,14 @@ function lines(prompt: Prompt) {
   ];
 }
 
-export default function Editor({ history, editable, bookmarked }: { history: Prompt[]; editable: boolean; bookmarked: boolean }) {
+export default function Editor({ history, state, collections }: {
+  history: Prompt[];
+  state: LibraryState | null;
+  collections: string[];
+}) {
+  const editable = state?.owned ?? true;
   const latest = history[0];
+  const source = history.at(-1)?.note?.match(/^Forked from ([a-f0-9-]{36}) v(\d+)$/);
   const [title, setTitle] = useState(latest?.title ?? "");
   const [tags, setTags] = useState(latest?.tags.join(", ") ?? "");
   const [note, setNote] = useState("");
@@ -117,14 +123,19 @@ export default function Editor({ history, editable, bookmarked }: { history: Pro
           </button>
         )}
       </div>
+      {source && (
+        <p className="fork-source">
+          Forked from <a href={`/prompts?id=${source[1]}`}>the original prompt</a> at version {source[2]}.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       <nav className="jump" aria-label="Prompt sections">
         <a href="#messages">Messages</a>
         <a href="#preview">
-          Variables &amp; preview <ArrowDown />
+          {editable ? "Variables & preview" : "Run prompt"} <ArrowDown />
         </a>
       </nav>
-      <div className="columns">
+      <div className={editable ? "columns" : "columns reader"}>
         <div id="messages">
           {selected > 0 && (
             <article className="changes">
@@ -301,7 +312,7 @@ export default function Editor({ history, editable, bookmarked }: { history: Pro
             <label className="share">
               {shared ? <Globe2 /> : <LockKeyhole />}
               <span>
-                {shared ? "Shared" : "Private"}
+                {shared ? "Public" : "Private"}
                 <small>
                   {shared
                     ? "Signed-in users can read, run and fork every version."
@@ -311,7 +322,7 @@ export default function Editor({ history, editable, bookmarked }: { history: Pro
               <input
                 type="checkbox"
                 role="switch"
-                aria-label="Share all versions with signed-in users"
+                aria-label="Make all versions public to signed-in users"
                 name="public"
                 checked={shared}
                 onChange={(e) => setShared(e.target.checked)}
@@ -320,7 +331,7 @@ export default function Editor({ history, editable, bookmarked }: { history: Pro
           </form>
         </div>
         <div className="preview" id="preview">
-          <article>
+          {(editing || names.length > 0) && <article>
             <h2>
               <Braces />
               Variables
@@ -334,13 +345,23 @@ export default function Editor({ history, editable, bookmarked }: { history: Pro
               <label key={name}>
                 {name}
                 <input
-                  placeholder="Enter a preview value"
+                  placeholder="Enter a value to run"
                   value={Object.hasOwn(values, name) ? values[name] : ""}
                   onChange={(e) => setValues({ ...values, [name]: e.target.value })}
                 />
               </label>
             ))}
-          </article>
+          </article>}
+          {snapshot && state && (
+            <PromptAccess
+              key={snapshot.version}
+              prompt={snapshot}
+              state={state}
+              collections={collections}
+              values={Object.fromEntries(names.map((name) => [name, values[name] ?? ""]))}
+              dirty={dirty}
+            />
+          )}
           <article>
             <div className="row">
               <h2>
@@ -375,15 +396,6 @@ export default function Editor({ history, editable, bookmarked }: { history: Pro
               </div>
             )}
           </article>
-          {snapshot && (
-            <PromptAccess
-              key={snapshot.version}
-              prompt={snapshot}
-              bookmarked={bookmarked}
-              values={Object.fromEntries(names.map((name) => [name, values[name] ?? ""]))}
-              dirty={dirty}
-            />
-          )}
           <a className="jump" href="#messages">
             <ArrowUp />
             Back to messages

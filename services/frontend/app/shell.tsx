@@ -1,3 +1,4 @@
+import GlobalSearch from "./prompts/global-search";
 import { ThemeToggle } from "./theme-toggle";
 import { Brand } from "./shell-brand";
 import { LogOut } from "lucide-react";
@@ -12,12 +13,18 @@ async function logout() {
   redirect(buildEndSessionUrl(client, { post_logout_redirect_uri: origin + "/" }).href);
 }
 
-export async function Header() {
+export async function Header({ query }: { query?: string }) {
   const session = await lookup("session");
   if (!session) redirect("/");
   return (
     <header className="top">
       <Brand />
+      {query !== undefined && (
+        <>
+          <a className="explore-link" href="/prompts?view=explore">Explore</a>
+          <GlobalSearch initialQuery={query} />
+        </>
+      )}
       <form action={logout} className="account">
         <span>{session.name}</span>
         <ThemeToggle />
