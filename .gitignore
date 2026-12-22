@@ -14,3 +14,6 @@ wheels/
 node_modules/
 .next/
 /services/web/tasks.db
+
+/services/frontend/next-env.d.ts
+*.tsbuildinfo

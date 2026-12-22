@@ -2,9 +2,9 @@
 
 [Project status](../../status.md) · [Requirements and acceptance checks](../../docs/requirements/access.md)
 
-[Compose](../../compose.yaml) starts Keycloak. The [frontend](../../services/frontend/app/page.js) sends unauthenticated requests to the [task API](../../services/web/src/app/app.py).
+The [realm](../../infrastructure/keycloak/prompt-manager-realm.json), [Next.js login](../../services/frontend/app/auth/) and [FastAPI checks](../../services/web/src/app/modules/access/) protect the shared task list. The landing page offers login and self-registration. A temporary new account successfully signed in and received a 403 on admin-only deletion. Both roles can read and create tasks. Only admins can delete. [Token tests](../../services/web/tests/test_access.py) and the [Compose smoke test](../../tests/compose_smoke.py) passed. Grafana still uses local login.
 
-- [ ] **ACC-01** Protect all product routes, including discovery.
+- [x] **ACC-01** Protect all product routes, including discovery.
   1. Configure a Keycloak realm, web client, API audience, user and admin roles, callback URLs and test accounts. Keep secrets outside Git.
   2. Implement Next.js sign-in and logout using OpenID Connect over OAuth 2.0 Authorization Code with PKCE. Keep tokens server-side and use a secure HTTP-only session cookie.
   3. Forward the Keycloak bearer access token on server reads and actions. Validate signature, issuer, audience and expiry in FastAPI. Identify accounts by issuer and subject. Enforce Keycloak grants on each protected route.

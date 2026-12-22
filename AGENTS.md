@@ -3,8 +3,8 @@
 ## Repository layout
 
 - `services/web/` contains the Python 3.14+ FastAPI backend. Organize it as a modular monolith with feature-owned APIs, use cases, repositories, and database configuration.
-- `services/frontend/` contains the Next.js App Router UI using JavaScript, React, and Node.js 24.
-- `compose.yaml` runs both applications with PostgreSQL, Elasticsearch, Keycloak, and Grafana. Only PostgreSQL backs the task API. Keycloak login is not wired into either application.
+- `services/frontend/` contains the Next.js App Router UI using strict TypeScript, React, and Node.js 24.
+- `compose.yaml` runs both applications with PostgreSQL, Elasticsearch, Keycloak, and Grafana. Only PostgreSQL backs the task API. Next.js signs in through Keycloak with OAuth 2.0 Authorization Code and PKCE. FastAPI validates access tokens and enforces realm roles.
 - `tests/compose_smoke.py` checks the running stack. Keep it in sync with changes to the task API, rendered UI, or service connectivity.
 
 Each application has its own Dockerfile and build context. Add dependencies only when needed. Update `pyproject.toml` and `uv.lock` together in `services/web/`, or `package.json` and `package-lock.json` together in `services/frontend/`.
@@ -62,19 +62,20 @@ Keep caching outside service use cases. When needed, add a repository decorator 
 
 ## Frontend
 
-- Keep task reads and mutations server-side in `services/frontend/app/page.js`. Use `API_URL` for the FastAPI base URL. It defaults to `http://127.0.0.1:8000` locally and points to `http://web:8000` in Compose.
+- Use strict TypeScript for all frontend code. Use `.tsx` for React components with JSX and `.ts` for route handlers, configuration and other modules. Type API responses, component props and Server Action inputs.
+- Keep task reads and mutations server-side in `services/frontend/app/page.tsx`. Use `API_URL` for the FastAPI base URL. It defaults to `http://127.0.0.1:8000` locally and points to `http://web:8000` in Compose.
 - Fetch fresh task data with `cache: "no-store"` and call `revalidatePath("/")` after successful Server Actions. Keep form validation consistent with the API.
-- Use `app/layout.js` for the shared layout, `app/styles.css` for styles, and `app/error.js` for the route error boundary. Preserve standalone output in `next.config.mjs` for the Docker build.
+- Use `app/layout.tsx` for the shared layout, `app/styles.css` for styles, and `app/error.tsx` for the route error boundary. Preserve standalone output in `next.config.ts` for the Docker build.
 
 ## Run and verify
 
 ### Full stack from the repository root
 
-Follow [README.md](README.md) to initialize `POSTGRES_PASSWORD`, `GRAFANA_PASSWORD`, and `KEYCLOAK_ADMIN_PASSWORD` in the private root `.env`. The web container applies migrations once PostgreSQL is healthy.
+Follow [README.md](README.md) to initialize `POSTGRES_PASSWORD`, `GRAFANA_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `DEMO_USER_PASSWORD` and `DEMO_ADMIN_PASSWORD` in the private root `.env`. The web container applies migrations once PostgreSQL is healthy.
 
 ```sh
 docker compose up -d --build --wait
-docker compose exec -T web python - < tests/compose_smoke.py
+docker compose run --rm smoke
 ```
 
 The smoke test creates a task, checks that the API and UI display it, deletes it, and checks Grafana, Elasticsearch, and Keycloak. Run it with all services up.
@@ -91,4 +92,4 @@ uv run ai-demo
 
 For schema changes, run `uv run ai-demo db revision -m "describe the change"` and review the generated migration under `src/app/modules/tasks/migrations/versions/` before applying it.
 
-In a second terminal, run `npm ci` and `npm run dev` from `services/frontend/`. Use `npm run build` there to check the production build. Open the [task list](http://127.0.0.1:3000) or [API docs](http://127.0.0.1:8000/docs).
+In a second terminal, run `npm ci` and `npm run dev` from `services/frontend/`. Run `npm run typecheck` for TypeScript checks and `npm run build` to check the production build. Open the [task list](http://127.0.0.1:3000) or [API docs](http://127.0.0.1:8000/docs).

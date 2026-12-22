@@ -1,7 +1,8 @@
 """HTTP endpoints for the task API."""
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
+from app.modules.access import require_admin
 from app.modules.tasks.errors import TaskNotFoundError
 from app.modules.tasks.entities import Task
 from app.modules.tasks.schemas import TaskCreate
@@ -27,7 +28,7 @@ def create_task(task: TaskCreate, request: Request) -> Task:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
 
 
-@task_blueprint.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+@task_blueprint.delete("/tasks/{task_id}", dependencies=[Depends(require_admin)], status_code=status.HTTP_204_NO_CONTENT)
 def delete_task(task_id: int, request: Request) -> Response:
     try:
         _service(request).delete_task(task_id)

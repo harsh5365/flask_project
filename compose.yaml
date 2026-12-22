@@ -2,9 +2,12 @@ services:
   web:
     build: ./services/web
     environment:
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
       TASKS_DATABASE_URL: postgresql+psycopg://tasks@postgres:5432/tasks
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     depends_on:
+      keycloak:
+        condition: service_healthy
       postgres:
         condition: service_healthy
     ports:
@@ -32,6 +35,7 @@ services:
   frontend:
     build: ./services/frontend
     environment:
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
       API_URL: http://web:8000
     depends_on:
       web:
@@ -60,14 +64,18 @@ services:
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.4
-    command: start-dev
+    command: start-dev --import-realm
     environment:
+      KC_HOSTNAME: http://127.0.0.1:8080
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?Set DEMO_USER_PASSWORD in .env}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?Set DEMO_ADMIN_PASSWORD in .env}
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
       KC_HEALTH_ENABLED: "true"
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
+      - ./infrastructure/keycloak:/opt/keycloak/data/import:ro
       - keycloak_data:/opt/keycloak/data
     healthcheck:
       test:
@@ -80,6 +88,16 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 20
+
+  smoke:
+    profiles: ["test"]
+    image: python:3.14-slim
+    environment:
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD}
+    volumes:
+      - ./tests:/tests:ro
+    command: python /tests/compose_smoke.py
 
   grafana:
     image: grafana/grafana:12.3.0

@@ -4,8 +4,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import os
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
+from app.modules.access.controller import require_user, router as access_router
+from app.modules.access.keycloak import Keycloak
 from app.modules.tasks import task_blueprint
 from app.modules.tasks.configurations.database import create_database
 from app.modules.tasks.repositories.sql_task_repository import SQLAlchemyTaskRepository
@@ -41,5 +43,7 @@ def create_app(test_config: dict | None = None) -> FastAPI:
 
     app = FastAPI(title="AI Demo Task API", lifespan=lifespan)
     app.state.task_service = TaskService(repository)
-    app.include_router(task_blueprint)
+    app.state.keycloak = Keycloak()
+    app.include_router(access_router)
+    app.include_router(task_blueprint, dependencies=[Depends(require_user)])
     return app
