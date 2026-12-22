@@ -1,71 +1,48 @@
 # AI Demo
 
-A small FastAPI application demonstrating a modular task API with service and repository layers.
-
-## Run locally
+Run the local stack with Docker Compose from the repository root. On a fresh checkout, generate passwords once if you do not have a `.env` file.
 
 ```sh
-uv sync
-uv run ai-demo db upgrade
-uv run ai-demo
+if [ ! -e .env ]; then
+  (umask 077
+   printf 'POSTGRES_PASSWORD=%s\nGRAFANA_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env)
+fi
+docker compose up -d --build --wait
+docker compose ps
+docker compose exec -T web python - < tests/compose_smoke.py
 ```
 
-Open `http://127.0.0.1:8000/docs` for the interactive API docs. The tasks module stores data in `tasks.db` in the current working directory by default. Set `TASKS_DATABASE_URL` to a SQLAlchemy database URL to connect it to another relational database. For example:
+| Service | Host access | Address on the shared Compose network |
+| --- | --- | --- |
+| Next.js | [Task list](http://127.0.0.1:3000) | `frontend:3000` |
+| FastAPI | [API docs](http://127.0.0.1:8000/docs) | `web:8000` |
+| PostgreSQL | Internal only | `postgres:5432` |
+| Elasticsearch | Internal only | `elasticsearch:9200` |
+| Grafana | [Grafana](http://127.0.0.1:3001) | `grafana:3000` |
+
+Sign in to Grafana as `admin` with `GRAFANA_PASSWORD` from `.env`. Keep the file private. Both passwords initialize new volumes. Editing the file alone does not rotate existing credentials.
+
+Next.js calls FastAPI server-side using `API_URL`. FastAPI runs Alembic migrations after PostgreSQL is ready. The database and user are both named `tasks`. The PostgreSQL volume starts empty. Existing SQLite data stays separate.
+
+Elasticsearch runs as a single node with authentication disabled for local development. Grafana starts without dashboards or data sources. The task API uses PostgreSQL only. Redis is deferred.
+
+## Manage services
 
 ```sh
-# SQLite (default; built into Python)
-TASKS_DATABASE_URL='sqlite:///./tasks.db' uv run ai-demo
-
-# PostgreSQL (install a driver, for example: uv add 'psycopg[binary]')
-TASKS_DATABASE_URL='postgresql+psycopg://user:password@localhost/tasks' uv run ai-demo
-
-# MySQL (install a driver, for example: uv add pymysql)
-TASKS_DATABASE_URL='mysql+pymysql://user:password@localhost/tasks' uv run ai-demo
+docker compose up -d --build web      # API and PostgreSQL
+docker compose up -d --build frontend # UI and its dependencies
+docker compose up -d grafana          # Grafana alone
+docker compose logs -f web
+docker compose exec postgres psql -U tasks -d tasks
+docker compose exec elasticsearch curl -fsS localhost:9200/_cluster/health
+docker compose down
 ```
 
-SQLAlchemy supports other relational databases through their dialects and DBAPI drivers. Install the driver for the chosen URL scheme; the repository uses SQLAlchemy's portable ORM and query API. Task schema changes are managed by Alembic through the project's CLI:
+Named volumes preserve PostgreSQL, Elasticsearch and Grafana data across `docker compose down`.
 
-```sh
-uv run ai-demo db upgrade                 # apply pending changes
-uv run ai-demo db revision -m "add due date"  # draft a migration
-uv run ai-demo db current                 # show applied revision
-```
+## Develop outside Docker
 
-Review generated migrations before committing them. Alembic stores each database's applied revision in `alembic_version`. The equivalent raw Alembic commands remain available when needed; the CLI picks up `TASKS_DATABASE_URL` automatically.
+- Follow the [backend guide](services/web/README.md) from `services/web`. Local development defaults to SQLite in that directory.
+- From `services/frontend`, run `npm ci` then `npm run dev` with Node.js 24. The UI defaults to `http://127.0.0.1:8000` for API calls.
 
-For an existing database created before Alembic was introduced, first back it up, then run `uv run alembic -c src/app/modules/tasks/configurations/alembic.ini stamp head` to record that its existing schema matches the initial migration. New or empty databases should use `uv run alembic -c src/app/modules/tasks/configurations/alembic.ini upgrade head` instead.
-
-## API
-
-- `GET /tasks` lists tasks.
-- `POST /tasks` creates a task with a JSON body such as `{"title": "Write docs"}`.
-- `DELETE /tasks/{task_id}` deletes a task.
-
-## Structure
-
-```text
-src/app/
-├── app.py                 # FastAPI app factory and dependency wiring
-└── modules/
-    └── tasks/             # Self-contained task feature module
-        ├── controller.py
-        ├── schemas.py
-        ├── entities.py
-        ├── errors.py
-        ├── database_models.py
-        ├── services/
-        │   └── task_service.py
-        ├── repositories/
-        │   ├── task_repository.py
-        │   └── sql_task_repository.py
-        ├── configurations/
-        │   ├── alembic.ini
-        │   ├── base.py
-        │   └── database.py
-        └── migrations/
-            ├── env.py
-            └── versions/
-                └── 0001_create_tasks.py
-```
-
-Requests flow from the controller through the service and repository contract to the SQL repository. Each module owns its database configuration, table mappings, and migrations. FastAPI generates OpenAPI documentation from the API routes. The tasks database backend is selected with `TASKS_DATABASE_URL`. See [AGENTS.md](AGENTS.md) for coding and architecture guidance for future contributors and agents.
+Each application directory has its own Dockerfile and dependency lockfile. The other services use upstream images configured in [compose.yaml](compose.yaml).
