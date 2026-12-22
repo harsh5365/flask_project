@@ -3,7 +3,7 @@
 [Admin analytics](../analytics.md) · [Metrics](metrics.md)
 
 - **GRA-01** Version-control all nine dashboard definitions and their provisioning configuration. Provision the PostgreSQL data source and dashboards automatically through Docker Compose.
-- **GRA-02** Use Keycloak SSO and role mapping. Only application admins may access analytics. Dashboard access does not require granting every application admin Grafana server administration privileges.
+- **GRA-02** Use [Keycloak SSO via OpenID Connect and OAuth 2.0](../access.md) and map the application admin role. Only application admins may access analytics. Dashboard access does not require granting every application admin Grafana server administration privileges.
 - **GRA-03** Give Grafana a dedicated read-only PostgreSQL account restricted to approved reporting views. Provide a live reporting view for credit balances. Keep credentials outside version control.
 
 ## Target deployment layout
