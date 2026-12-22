@@ -4,8 +4,8 @@
 
 - `services/web/` contains the Python 3.14+ FastAPI backend. Organize it as a modular monolith with feature-owned APIs, use cases, repositories, and database configuration.
 - `services/frontend/` contains the Next.js App Router UI using strict TypeScript, React, and Node.js 24.
-- `compose.yaml` runs both applications with PostgreSQL, Elasticsearch, Keycloak, Grafana, Celery, Redis and Ollama. Only PostgreSQL backs the task API. Next.js signs in through Keycloak with OAuth 2.0 Authorization Code and PKCE. FastAPI validates access tokens and enforces realm roles.
-- `tests/compose_smoke.py` checks the running stack. Keep it in sync with changes to the task API, rendered UI, or service connectivity.
+- `compose.yaml` runs both applications with PostgreSQL, Elasticsearch, Keycloak, Grafana, Celery, Redis and Ollama. Only PostgreSQL backs the prompt API. Next.js signs in through Keycloak with OAuth 2.0 Authorization Code and PKCE. FastAPI validates access tokens and enforces realm roles.
+- `tests/compose_smoke.py` checks the running stack. Keep it in sync with changes to the prompt API, rendered UI, or service connectivity.
 
 Each application has its own Dockerfile and build context. Add dependencies only when needed. Update `pyproject.toml` and `uv.lock` together in `services/web/`, or `package.json` and `package-lock.json` together in `services/frontend/`.
 
@@ -57,14 +57,14 @@ Keep caching outside service use cases. When needed, add a repository decorator 
 - Add a repository protocol before adding an implementation so services remain storage-independent.
 - Keep route handlers thin and return appropriate HTTP responses.
 - Use `create_app(test_config=None)` for application setup. Avoid module-level app instances.
-- Do not put secrets in source code. Configure database URLs through environment variables, with a module-specific name such as `TASKS_DATABASE_URL`.
+- Do not put secrets in source code. Configure database URLs through environment variables, using the shared `DATABASE_URL`.
 - Preserve the `src/app/modules/<feature>` package layout and use absolute imports from `app`.
 
 ## Frontend
 
 - Use strict TypeScript for all frontend code. Use `.tsx` for React components with JSX and `.ts` for route handlers, configuration and other modules. Type API responses, component props and Server Action inputs.
-- Keep task reads and mutations server-side in `services/frontend/app/page.tsx`. Use `API_URL` for the FastAPI base URL. It defaults to `http://127.0.0.1:8000` locally and points to `http://web:8000` in Compose.
-- Fetch fresh task data with `cache: "no-store"` and call `revalidatePath("/")` after successful Server Actions. Keep form validation consistent with the API.
+- Keep prompt reads and mutations server-side in `services/frontend/app/prompts/`. Use `API_URL` for the FastAPI base URL. It defaults to `http://127.0.0.1:8000` locally and points to `http://web:8000` in Compose.
+- Fetch fresh prompt data with `cache: "no-store"` and call `revalidatePath("/prompts")` after successful Server Actions. Keep form validation consistent with the API.
 - Use `app/layout.tsx` for the shared layout, `app/styles.css` for styles, and `app/error.tsx` for the route error boundary. Preserve standalone output in `next.config.ts` for the Docker build.
 
 ## Run and verify
@@ -78,11 +78,11 @@ docker compose up -d --build --wait
 docker compose run --rm smoke
 ```
 
-The smoke test creates a task, checks that the API and UI display it, deletes it, and checks Grafana, Elasticsearch, and Keycloak. Run it with all services up.
+The smoke test verifies prompt authorization, editor rendering, login, logout, Grafana, Elasticsearch, and Keycloak. Run it with all services up.
 
 ### Local development
 
-Run the backend from `services/web/`. Start PostgreSQL with `docker compose up -d --wait postgres` at the root. Export `PGPASSWORD` from the private `POSTGRES_PASSWORD` in `.env`. Use the same `TASKS_DATABASE_URL` for migrations and the API.
+Run the backend from `services/web/`. Start PostgreSQL with `docker compose up -d --wait postgres` at the root. Export `PGPASSWORD` from the private `POSTGRES_PASSWORD` in `.env`. Use the same `DATABASE_URL` for migrations and the API.
 
 ```sh
 uv sync
@@ -90,6 +90,6 @@ uv run ai-demo db upgrade
 uv run ai-demo
 ```
 
-For schema changes, run `uv run ai-demo db revision -m "describe the change"` and review the generated migration under `src/app/modules/tasks/migrations/versions/` before applying it.
+For schema changes, run `uv run ai-demo db revision -m "describe the change"` and review the generated migration in the owning module’s `migrations/versions/` directory or `src/app/database/migrations/versions/` for shared changes before applying it.
 
-In a second terminal, run `npm ci` and `npm run dev` from `services/frontend/`. Run `npm run typecheck` for TypeScript checks and `npm run build` to check the production build. Open the [task list](http://127.0.0.1:3000) or [API docs](http://127.0.0.1:8000/docs).
+In a second terminal, run `npm ci` and `npm run dev` from `services/frontend/`. Run `npm run typecheck` for TypeScript checks and `npm run build` to check the production build. Open the [prompt workspace](http://127.0.0.1:3000) or [API docs](http://127.0.0.1:8000/docs).

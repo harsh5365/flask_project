@@ -42,7 +42,7 @@
 | [Metrics](docs/status/analytics/metrics.md) | 0/3 | Daily event counts and live balances work. Metric coverage and retention remain. |
 | [Grafana](docs/status/analytics/grafana.md) | 1/3 | Admin SSO verified. Nine initial dashboards use restricted reporting views. |
 
-The [Compose smoke test](tests/compose_smoke.py) passed for login, role enforcement, authenticated task operations, logout and service connectivity. The [token tests](services/web/tests/test_access.py) also passed.
+The [Compose smoke test](tests/compose_smoke.py) passed for login, role enforcement, the authenticated prompt workspace, logout and service connectivity. The [token tests](services/web/tests/test_access.py) also passed.
 
 ## Suggested build order
 

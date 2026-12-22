@@ -2,7 +2,7 @@ x-worker: &worker
   image: ai_demo-web
   pull_policy: never
   environment: &database
-    TASKS_DATABASE_URL: postgresql+psycopg://tasks@postgres:5432/tasks
+    DATABASE_URL: postgresql+psycopg://tasks@postgres:5432/tasks
     PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
   depends_on: &dependencies
     web:

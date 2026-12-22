@@ -6,12 +6,12 @@ from uuid import uuid4
 import httpx
 from sqlalchemy import text
 
+from app.database import create_database
 from app.modules.prompts.repositories.elastic_index import ElasticIndex
 from app.modules.prompts.repositories.sql_prompt_repository import SQLPromptRepository
 from app.modules.prompts.services.prompt_service import PromptService
-from app.modules.tasks.configurations.database import create_database
 
-engine, _ = create_database()
+engine = create_database()
 index = ElasticIndex()
 service = PromptService(SQLPromptRepository(engine), index)
 owner = str(uuid4())

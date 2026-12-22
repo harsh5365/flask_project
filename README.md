@@ -19,7 +19,7 @@ docker compose run --rm smoke
 
 | Service | Host access | Address on the shared Compose network |
 | --- | --- | --- |
-| Next.js | [Task list](http://127.0.0.1:3000) | `frontend:3000` |
+| Next.js | [Prompt Manager](http://127.0.0.1:3000) | `frontend:3000` |
 | FastAPI | [API docs](http://127.0.0.1:8000/docs) | `web:8000` |
 | PostgreSQL | `127.0.0.1:5432` | `postgres:5432` |
 | Elasticsearch | Internal only | `elasticsearch:9200` |
@@ -32,16 +32,16 @@ Keycloak runs in development mode with its own embedded database. Sign in to the
 
 ### Sign in to the application
 
-Open [Prompt Manager](http://127.0.0.1:3000/) using the exact host shown so the login cookie matches the callback. Select **Sign up** to create a Keycloak account or **Log in** to use an existing account. New accounts receive the `user` role and can read and add shared tasks. Email verification is disabled for local development. For the demo accounts, read the corresponding generated password from the private root `.env`.
+Open [Prompt Manager](http://127.0.0.1:3000/) using the exact host shown so the login cookie matches the callback. Select **Sign up** to create a Keycloak account or **Log in** to use an existing account. New accounts receive the `user` role and can create private prompts. Email verification is disabled for local development. For the demo accounts, read the corresponding generated password from the private root `.env`.
 
-| Local account | Password variable | Shared task permissions |
+| Local account | Password variable | Platform access |
 | --- | --- | --- |
-| `demo-user` | `DEMO_USER_PASSWORD` | List and create |
-| `demo-admin` | `DEMO_ADMIN_PASSWORD` | List, create and delete |
+| `demo-user` | `DEMO_USER_PASSWORD` | Prompts |
+| `demo-admin` | `DEMO_ADMIN_PASSWORD` | Prompts and admin dashboards |
 
 The application admin role is separate from Keycloak administration. Use **Sign out** and confirm in Keycloak before switching accounts. These accounts and HTTP settings are for local development only.
 
-After signing in, open [My prompts](http://127.0.0.1:3000/prompts). Add a system message such as `Translate into {{language}}` and a user message. Enter a language in the preview. Saving keeps the template and discards preview values. Prompts start private. Sharing opens every revision to signed-in users with the link. Select a previous version to compare it with the latest or restore it as a new version.
+Signing in opens [My prompts](http://127.0.0.1:3000/prompts). Use the sidebar to search your titles and tags. Add a system message such as `Translate into {{language}}` and a user message. Enter a language in the preview. Saving keeps the template and discards preview values. Prompts start private. Sharing opens every revision to signed-in users with the link. Select a previous version to compare it with the latest or restore it as a new version.
 
 The `prompt-web` client uses OpenID Connect and OAuth 2.0 Authorization Code with PKCE. Next.js holds tokens in process memory and gives the browser an opaque HTTP-only cookie. Sessions expire after 15 minutes or when the frontend restarts. Keycloak may still have a single sign-on session. Use a shared session store before scaling out. HTTPS application URLs enable Secure cookies.
 
@@ -49,7 +49,7 @@ FastAPI checks signed access tokens against the realm issuer, `prompt-api` audie
 
 The smoke container exercises both accounts without passing their passwords to the application services. Run backend token tests from `services/web` with `uv run python -m unittest discover -s tests`.
 
-Next.js calls FastAPI server-side using `API_URL`. FastAPI runs Alembic migrations after PostgreSQL is ready. The database and user are both named `tasks`. The task API, prompts, outbox and reporting share PostgreSQL. The database port is bound to loopback for local development.
+Next.js calls FastAPI server-side using `API_URL`. FastAPI runs Alembic migrations after PostgreSQL is ready. The database and user are both named `tasks`. Prompts, the outbox and reporting share PostgreSQL. The database and login retain their original names for existing volumes. Retired task records are preserved in `task_archive.tasks` and have no API routes. The database port is bound to loopback for local development.
 
 Elasticsearch runs as a single node with authentication disabled for local development. Redis brokers five Celery queues. The first start downloads Ollama and both Qwen models into a named volume. Track progress with `docker compose logs -f models`. Only indexing depends on model setup. The execution and email workers are reserved for future product jobs.
 

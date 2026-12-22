@@ -77,7 +77,6 @@ def token(role):
 
 
 client = browser()
-tasks = api + "/tasks"
 assert "Log in" in send(client, site + "/")
 signup = browser()
 assert 'href="/auth/login?signup=1">Sign up' in send(signup, site + "/")
@@ -86,51 +85,41 @@ assert signup_url.startswith(oidc + "/auth?")
 assert parse_qs(urlsplit(signup_url).query)["prompt"] == ["create"]
 registration = send(signup, signup_url)
 assert 'name="password-confirm"' in registration and 'name="email"' in registration
-send(client, tasks, status=401)
-send(client, tasks, headers={"Authorization": "Bearer invalid"}, status=401)
+send(client, api + "/prompts/mine", status=401)
+send(client, api + "/prompts/mine", headers={"Authorization": "Bearer invalid"}, status=401)
 user, admin = token("user"), token("admin")
 assert not json.loads(send(client, api + "/me", headers=user))["admin"]
 assert json.loads(send(client, api + "/me", headers=admin))["admin"]
-title = f"compose-test-{uuid4()}"
-task = json.loads(send(client, tasks, data=json.dumps({"title": title}).encode(),
-                       headers={**user, "Content-Type": "application/json"}, status=201))
-item = f"{tasks}/{task['id']}"
-try:
-    send(client, item, headers=user, method="DELETE", status=403)
-    assert task in json.loads(send(client, tasks, headers=user))
-    auth_url = send(client, site + "/auth/login", status=307)
-    callback = login(client, auth_url, "user")
-    assert send(client, callback, status=307) == "/"
-    page = send(client, site + "/")
-    assert title in page and "Sign out" in page and "Delete " + title not in page
-    assert "My prompts" in page
-    editor = send(client, site + "/prompts")
-    assert "New prompt" in editor and "Template preview" in editor
-    assert send(client, callback, status=307) == "/?login=failed"
-    action = re.search(r'name="(\$ACTION_ID_[^"]+)"', page)[1]
-    body = f'--test\r\nContent-Disposition: form-data; name="{action}"\r\n\r\n\r\n--test--\r\n'
-    logout = send(client, site + "/", data=body.encode(), status=303,
-                  headers={"Origin": site, "Host": "127.0.0.1:3000",
-                           "Content-Type": "multipart/form-data; boundary=test"})
-    assert logout.startswith(oidc + "/logout?")
-    assert "Log in" in send(client, site + "/")
-    confirmation = send(client, logout)
-    confirm_url = html.unescape(re.search(r'<form[^>]*action="([^"]+)"', confirmation)[1])
-    if confirm_url.startswith("/realms/"):
-        confirm_url = "http://127.0.0.1:8080" + confirm_url
-    assert confirm_url.startswith(oidc + "/logout/logout-confirm")
-    session_code = re.search(r'name="session_code"[^>]*value="([^"]+)"', confirmation)[1]
-    assert send(client, confirm_url, data={"session_code": session_code, "confirmLogout": "Logout"},
-                status=302) == site + "/"
-    assert "password" in send(client, send(client, site + "/auth/login", status=307))
-finally:
-    send(client, item, headers=admin, method="DELETE", status=204)
-assert task not in json.loads(send(client, tasks, headers=user))
+send(client, api + "/tasks", headers=user, status=404)
+assert not any(path.startswith("/tasks") for path in json.loads(send(client, api + "/openapi.json"))["paths"])
+auth_url = send(client, site + "/auth/login", status=307)
+callback = login(client, auth_url, "user")
+assert send(client, callback, status=307) == "/"
+assert send(client, site + "/", status=307) == "/prompts"
+page = send(client, site + "/prompts")
+assert "Sign out" in page and "Shared tasks" not in page
+assert "My prompts" in page and "New prompt" in page and "Template preview" in page
+assert send(client, callback, status=307) == "/?login=failed"
+action = re.search(r'name="(\$ACTION_ID_[^"]+)"', page)[1]
+body = f'--test\r\nContent-Disposition: form-data; name="{action}"\r\n\r\n\r\n--test--\r\n'
+logout = send(client, site + "/prompts", data=body.encode(), status=303,
+              headers={"Origin": site, "Host": "127.0.0.1:3000",
+                       "Content-Type": "multipart/form-data; boundary=test"})
+assert logout.startswith(oidc + "/logout?")
+assert "Log in" in send(client, site + "/")
+confirmation = send(client, logout)
+confirm_url = html.unescape(re.search(r'<form[^>]*action="([^"]+)"', confirmation)[1])
+if confirm_url.startswith("/realms/"):
+    confirm_url = "http://127.0.0.1:8080" + confirm_url
+assert confirm_url.startswith(oidc + "/logout/logout-confirm")
+session_code = re.search(r'name="session_code"[^>]*value="([^"]+)"', confirmation)[1]
+assert send(client, confirm_url, data={"session_code": session_code, "confirmLogout": "Logout"},
+            status=302) == site + "/"
+assert "password" in send(client, send(client, site + "/auth/login", status=307))
 assert json.loads(send(client, "http://grafana:3000/api/health"))["database"] == "ok"
 assert json.loads(send(client, "http://elasticsearch:9200/_cluster/health"))["status"] in {"yellow", "green"}
 assert json.loads(send(client, issuer + "/.well-known/openid-configuration"))["issuer"] == issuer
 send(client, api + "/prompts?q=test", status=401)
-send(client, api + "/prompts/mine", status=401)
 assert isinstance(json.loads(send(client, api + "/prompts/mine", headers=user)), list)
 send(client, api + "/prompts/" + str(uuid4()), headers=user, status=404)
 send(client, grafana + "/api/search", status=401)
@@ -155,4 +144,4 @@ for role in ("user", "admin"):
                                  data=json.dumps(query).encode(),
                                  headers={"Content-Type": "application/json"}))
         assert "error" not in result["results"]["A"]
-print("Keycloak, task CRUD, prompt authorization, UI, Grafana roles and reporting passed.")
+print("Keycloak, prompt authorization, UI, Grafana roles and reporting passed.")

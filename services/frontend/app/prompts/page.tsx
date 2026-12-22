@@ -1,3 +1,5 @@
+import Library from "./library";
+import { Header } from "../shell";
 import { notFound } from "next/navigation";
 import { request } from "../request";
 import Editor from "./editor";
@@ -14,22 +16,25 @@ export default async function Prompts({ searchParams }: PageProps<"/prompts">) {
     history = await response.json();
   }
   return (
-    <main className="studio">
-      <aside>
-        <a href="/">← Home</a>
-        <h1>My prompts</h1>
-        <a href="/prompts">+ New prompt</a>
-        <nav aria-label="My prompts">
-          {mine.map(p => (
-            <a key={p.id} href={`/prompts?id=${p.id}`} aria-current={id === p.id ? "page" : undefined}>
-              {p.title}
-              <small>v{p.version} · {p.public ? "Public" : "Private"}</small>
-            </a>
-          ))}
-        </nav>
-      </aside>
-      <Editor key={`${id}-${history[0]?.version}`} history={history}
-        editable={!id || mine.some(p => p.id === id)} />
-    </main>
+    <>
+      <Header />
+      <main className="studio">
+        <Library
+          id={id}
+          items={mine.map(({ id, title, tags, version, public: shared }) => ({
+            id,
+            title,
+            tags,
+            version,
+            public: shared,
+          }))}
+        />
+        <Editor
+          key={`${id}-${history[0]?.version}`}
+          history={history}
+          editable={!id || mine.some((p) => p.id === id)}
+        />
+      </main>
+    </>
   );
 }
