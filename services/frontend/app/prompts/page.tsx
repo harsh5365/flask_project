@@ -1,19 +1,22 @@
 import { Bookmark, Files } from "lucide-react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Header } from "../shell";
-import { request } from "../request";
+import { request, workspaceRole } from "../request";
 import Editor from "./editor";
 import Library from "./library";
-import { libraryItem, type LibraryState, type Prompt } from "./types";
+import { libraryItem, type Discovery, type LibraryState, type Prompt } from "./types";
 
 async function read<T>(path: string): Promise<T> {
-  const response = await request(path);
+  const response = await request(path, path.startsWith("/prompts/discover?") ? { signal: AbortSignal.timeout(25000) } : {});
   if (!response.ok) notFound();
   return response.json();
 }
 
 export default async function Prompts({ searchParams }: PageProps<"/prompts">) {
-  const { id, view, q, collection } = await searchParams;
+  const role = await workspaceRole();
+  if (!role) redirect("/");
+  if (role === "admin") redirect("/admin");
+  const { id, view, q, collection, rank, category, creator } = await searchParams;
   const searchable = view === "explore" || view === "featured" || view === "search";
   const section = searchable || view === "saved" ? view : "mine";
   const query = searchable && typeof q === "string" ? q.trim().slice(0, 500) : "";
@@ -35,13 +38,17 @@ export default async function Prompts({ searchParams }: PageProps<"/prompts">) {
         collections={names}
       />
     );
+  } else if (searchable) {
+    const sort = view === "search" ? "relevance" : view === "featured" ? "featured" :
+      typeof rank === "string" && ["starred", "executed", "trending"].includes(rank) ? rank : "recent";
+    const topic = typeof category === "string" ? category : "";
+    const handle = typeof creator === "string" ? creator : "";
+    const params = new URLSearchParams({ q: query, rank: sort, category: topic, creator: handle });
+    const { items, ...results } = await read<Discovery>(`/prompts/discover?${params}`);
+    content = <Library section={section} query={query} items={items} collections={[]} selected=""
+      discovery={results} sort={sort} category={topic} creator={handle} />;
   } else {
-    const params = new URLSearchParams({
-      q: query,
-      featured: String(view === "featured"),
-      include_mine: String(view === "search"),
-    });
-    const path = searchable ? `/prompts/explore?${params}` :
+    const path =
       section === "saved" ? `/prompts/saved?collection=${encodeURIComponent(selected)}` : "/prompts/mine";
     const [items, names] = await Promise.all([
       read<Prompt[]>(path), section === "saved" ? collections() : [],

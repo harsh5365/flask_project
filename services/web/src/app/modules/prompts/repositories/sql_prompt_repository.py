@@ -4,6 +4,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, Row, text
 
+from app.modules.prompts.discovery import Ranking
+from app.modules.prompts.discovery_item import DiscoveryItem
 from app.modules.prompts.entities import Prompt
 from app.modules.prompts.library_state import LibraryState
 from app.modules.prompts.message import Message
@@ -70,13 +72,15 @@ class SQLPromptRepository:
         statement = (
             """
             UPDATE prompts.prompt SET version=version+1, public=coalesce(:public,public),
+                published_at=CASE WHEN NOT coalesce(:public,public) THEN NULL
+                    WHEN NOT public THEN now() ELSE published_at END,
                 featured=featured AND coalesce(:public,public)
             WHERE id=:id AND owner_id=:actor RETURNING version,public
             """
             if key
             else """
-            INSERT INTO prompts.prompt (id,owner_id,public,version)
-            VALUES (:id,:actor,:public,1) RETURNING version,public
+            INSERT INTO prompts.prompt (id,owner_id,public,version,published_at)
+            VALUES (:id,:actor,:public,1,CASE WHEN :public THEN now() END) RETURNING version,public
             """
         )
         row = db.execute(text(statement), params).first()
@@ -342,3 +346,89 @@ class SQLPromptRepository:
                 params,
             )
             return True
+
+    def record_run(self, key: UUID) -> None:
+        with self.engine.begin() as db:
+            db.execute(text("""
+                INSERT INTO prompts.public_runs (prompt_id, hour, runs)
+                SELECT id, date_trunc('hour', now()), 1 FROM prompts.prompt
+                WHERE id=:key AND public
+                ON CONFLICT (prompt_id, hour) DO UPDATE
+                SET runs=prompts.public_runs.runs+1
+            """), {"key": key})
+
+    def identify(self, actor: str, handle: str) -> None:
+        with self.engine.begin() as db:
+            db.execute(text("""
+                INSERT INTO prompts.creator VALUES (:actor, :handle)
+                ON CONFLICT (owner_id) DO UPDATE SET handle=excluded.handle
+                WHERE prompts.creator.handle IS DISTINCT FROM excluded.handle
+            """), {"actor": actor, "handle": handle})
+
+    def discover(
+        self, actor: str, query: str, rank: Ranking, category: str,
+        creator: str, hits: list[tuple[UUID, int]],
+    ) -> list[DiscoveryItem]:
+        order = {
+            "relevance": "h.position ASC NULLS LAST",
+            "trending": "trending DESC",
+            "starred": "stars DESC",
+            "executed": "runs DESC",
+            "recent": "p.published_at DESC NULLS LAST",
+            "featured": "p.published_at DESC NULLS LAST",
+        }[rank]
+        if rank not in ("recent", "featured"):
+            order += ", p.published_at DESC NULLS LAST"
+        # Recheck both the revision and permissions in the statement returning cards.
+        with self.engine.connect() as db:
+            rows = db.execute(text("""
+                WITH hits AS (
+                    SELECT * FROM unnest(CAST(:ids AS uuid[]), CAST(:versions AS bigint[]))
+                        WITH ORDINALITY AS hit(id, version, position)
+                ), stars AS (
+                    SELECT prompt_id, count(*) AS total,
+                        count(*) FILTER (WHERE created_at >= now()-interval '7 days') AS recent
+                    FROM prompts.star GROUP BY prompt_id
+                ), activity AS (
+                    SELECT prompt_id, sum(runs) AS total,
+                        sum(runs) FILTER (WHERE hour > date_trunc('hour', now())-interval '7 days') AS recent
+                    FROM prompts.public_runs GROUP BY prompt_id
+                )
+                SELECT p.id, p.version, v.title, p.public, v.tags, c.handle AS creator,
+                    v.category, coalesce(s.total,0) AS stars, coalesce(a.total,0)::bigint AS runs,
+                    (coalesce(s.recent,0)+coalesce(a.recent,0))::bigint AS trending
+                FROM prompts.prompt p
+                JOIN prompts.version v ON (p.id,p.version)=(v.prompt_id,v.version)
+                LEFT JOIN prompts.creator c USING (owner_id)
+                LEFT JOIN hits h ON (p.id,p.version)=(h.id,h.version)
+                LEFT JOIN stars s ON s.prompt_id=p.id
+                LEFT JOIN activity a ON a.prompt_id=p.id
+                WHERE (p.public OR (:mine AND p.owner_id=:actor))
+                    AND (NOT :featured OR p.featured)
+                    AND (:category='' OR v.category=:category)
+                    AND (:creator='' OR c.handle=:creator)
+                    AND (:query='' OR h.id IS NOT NULL
+                        OR strpos(lower(v.title),lower(:query))>0
+                        OR strpos(lower(v.body),lower(:query))>0
+                        OR strpos(lower(v.category),lower(:query))>0
+                        OR strpos(lower(c.handle),lower(:query))>0
+                        OR EXISTS (SELECT FROM unnest(v.tags) tag
+                                   WHERE strpos(lower('#'||tag),lower(:query))>0))
+                ORDER BY """ + order + ", p.id"),
+                {
+                    "ids": [key for key, _ in hits],
+                    "versions": [version for _, version in hits],
+                    "actor": actor, "query": query, "category": category,
+                    "creator": creator, "mine": rank == "relevance",
+                    "featured": rank == "featured",
+                },
+            )
+            return [DiscoveryItem(**row) for row in rows.mappings()]
+
+    def categories(self) -> tuple[str, ...]:
+        with self.engine.connect() as db:
+            return tuple(db.scalars(text("""
+                SELECT DISTINCT v.category FROM prompts.prompt p
+                JOIN prompts.version v ON (v.prompt_id,v.version)=(p.id,p.version)
+                WHERE p.public AND v.category IS NOT NULL ORDER BY v.category
+            """)))

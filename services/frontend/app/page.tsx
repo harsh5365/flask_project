@@ -1,4 +1,4 @@
-import { request } from "./request";
+import { workspaceRole } from "./request";
 import { redirect } from "next/navigation";
 import { Header } from "./shell";
 import Welcome from "./welcome";
@@ -10,8 +10,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const session = await lookup("session");
   const params = await searchParams;
   if (!session) return <Welcome failed={params.login === "failed"} />;
-  const account = await request("/me");
-  if (account.status === 403) {
+  const role = await workspaceRole();
+  if (!role) {
     return (
       <>
         <Header />
@@ -21,5 +21,5 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </>
     );
   }
-  redirect("/prompts");
+  redirect(role === "admin" ? "/admin" : "/prompts");
 }

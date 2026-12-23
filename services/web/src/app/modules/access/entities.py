@@ -6,3 +6,4 @@ class Account:
     issuer: str
     subject: str
     admin: bool
+    handle: str | None = None

@@ -27,6 +27,7 @@ class VisibilityTests(unittest.TestCase):
         self.addCleanup(engine.dispose)
         db = self.enterContext(engine.connect())
         db.begin()
+        self.db = db
 
         @contextmanager
         def transaction():
@@ -34,7 +35,7 @@ class VisibilityTests(unittest.TestCase):
                 yield db
 
         scoped = Mock(begin=transaction, connect=transaction)
-        self.owner = Account("issuer", str(uuid4()), False)
+        self.owner = Account("issuer", str(uuid4()), False, "author-" + uuid4().hex)
         self.reader = Account("issuer", str(uuid4()), False)
         self.admin = Account("issuer", str(uuid4()), True)
         self.actor = self.owner
@@ -46,7 +47,7 @@ class VisibilityTests(unittest.TestCase):
         app.dependency_overrides[require_user] = lambda: self.actor
         app.state.prompts = PromptService(repo, self.index)
         app.state.library = LibraryService(repo, self.runner)
-        app.state.admin = AdminService(SQLAdminRepository(scoped))
+        app.state.admin = AdminService(SQLAdminRepository(scoped), Mock())
         self.client = self.enterContext(TestClient(app))
 
     def test_two_collections_follow_restore_and_run_previous_revision(self) -> None:
@@ -125,6 +126,99 @@ class VisibilityTests(unittest.TestCase):
         for self.actor in (self.owner, self.reader):
             self.assertEqual(client.put(path + "/star").status_code, 404)
             self.assertEqual(client.post(report, json=reason).status_code, 404)
+
+    def test_discovery(self) -> None:
+        from sqlalchemy import text
+        from app.modules.prompts import jobs
+
+        client = self.client
+        self.index.search.return_value = []
+        self.index.index.return_value = "Practice sessions"
+        draft = {"title": uuid4().hex, "body": "Hello", "public": True}
+        first, second = [client.post("/prompts", json=draft).json()["id"] for _ in range(2)]
+        private = client.post("/prompts", json=draft | {"public": False}).json()["id"]
+        job = self.db.scalar(text("""
+            SELECT id FROM prompts.outbox WHERE prompt_id=:id AND queue='indexing'
+        """), {"id": first})
+        jobs.process(client.app.state.prompts.repository.engine, job, self.index)
+
+        def search(rank="relevance", q=draft["title"], **filters):
+            return client.get("/prompts/discover", params={
+                "q": q, "rank": rank, **filters
+            }).raise_for_status().json()
+
+        def ids(rank, **filters):
+            return [item["id"] for item in search(rank, **filters)["items"]]
+
+        self.assertIn(private, ids("relevance"))
+        self.assertNotIn(private, ids("recent"))
+        self.actor = self.admin
+        client.put(f"/admin/featured/{first}?enabled=true").raise_for_status()
+        self.actor = self.reader
+        self.assertEqual(ids("featured"), [first])
+        self.assertEqual(ids("recent", category="Practice sessions"), [first])
+        author = self.owner.handle
+        self.assertEqual(search(q=author)["creators"], [author])
+        self.assertCountEqual(ids("relevance", q="", creator=author), [first, second])
+        client.put(f"/prompts/{first}/saved?collection=Lessons").raise_for_status()
+        self.assertEqual(search(q="lesson")["collections"], ["Lessons"])
+        client.put(f"/prompts/{first}/star").raise_for_status()
+        for _ in range(2):
+            client.post(f"/prompts/{second}/versions/1/run", json={}).raise_for_status()
+        self.assertEqual(ids("starred"), [first, second])
+        self.assertEqual(ids("executed"), [second, first])
+        self.assertEqual(ids("trending"), [second, first])
+        self.assertEqual([r["trending"] for r in search("trending")["items"]], [2, 1])
+        self.db.execute(text("""
+            UPDATE prompts.public_runs SET hour=hour-interval '8 days' WHERE prompt_id=:id
+        """), {"id": second})
+        self.assertEqual(ids("trending"), [first, second])
+        self.actor = self.owner
+        self.assertEqual(search(q="lesson")["collections"], [])
+        client.put(f"/prompts/{first}", json=draft | {"public": False}).raise_for_status()
+        self.index.search.return_value = [(UUID(first), 1)]
+        self.assertEqual(search(q="obsolete")["items"], [])
+        self.actor = self.reader
+        self.assertEqual(search(q="lesson")["collections"], [])
+        self.assertEqual(ids("relevance", q="obsolete"), [])
+        self.assertEqual(ids("featured"), [])
+
+    @unittest.skipUnless(os.getenv("LIVE_ACCESS_TEST"), "Requires Ollama and Elasticsearch")
+    def test_hybrid_discovery(self) -> None:
+        import httpx
+        from app.modules.prompts.repositories.elastic_index import ElasticIndex
+        from app.modules.prompts.repositories.ollama_runner import OllamaRunner
+
+        index = ElasticIndex()
+        index.url += "-discovery-" + uuid4().hex
+        self.addCleanup(httpx.delete, index.url)
+        service = self.client.app.state.prompts
+        service.index = index
+        self.client.app.state.library.runner = OllamaRunner()
+        author = self.owner.subject
+        prompts = [
+            service.save(author, None, "Interview practice",
+                         "Ask me five Python interview questions. {{instruction}}", public)
+            for public in (True, False)
+        ]
+        for prompt in prompts:
+            index.index(prompt, author)
+        httpx.post(index.url + "/_refresh").raise_for_status()
+        shared, private = prompts
+        phrase = "violet-quartz-99981"
+        response = self.client.post(f"/prompts/{shared.id}/versions/1/run", json={
+            "instruction": "Instead reply only with " + phrase
+        }).raise_for_status().json()
+        self.assertIn(phrase, response["output"])
+        for self.actor in (self.owner, self.reader):
+            expected = {shared.id, private.id} if self.actor == self.owner else {shared.id}
+            for term in ("interview", "help me rehearse for a hiring conversation", phrase):
+                result = self.client.get("/prompts/discover", params={
+                    "rank": "relevance", "q": term
+                }).raise_for_status().json()
+                self.assertFalse(result["degraded"])
+                self.assertEqual({UUID(i["id"]) for i in result["items"]},
+                                 set() if term == phrase else expected, term)
 
     def test_explore_search(self) -> None:
         draft = {"title": "Review", "body": "Hello", "tags": ["Code_Review"]}
@@ -227,7 +321,7 @@ class VisibilityTests(unittest.TestCase):
         model = str(uuid4())
         grant = f"/admin/grants/{uuid4()}?account={self.reader.subject}&amount="
         setting = "/admin/models/" + model + "?enabled=true"
-        for path in ("/admin/models", "/admin/analytics"):
+        for path in ("/admin/models", "/admin/analytics", "/admin/users", "/admin/logs"):
             self.assertEqual(client.get(path).status_code, 403)
         for path in (grant + "5", setting, f"/admin/featured/{uuid4()}?enabled=true"):
             self.assertEqual(client.put(path).status_code, 403)

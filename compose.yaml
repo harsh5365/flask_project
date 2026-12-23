@@ -11,13 +11,31 @@ x-worker: &worker
       condition: service_healthy
 
 services:
+  directory:
+    image: ai_demo-web
+    pull_policy: never
+    user: "0"
+    command: python -m app.modules.access.provision
+    environment:
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
+    volumes:
+      - directory_secret:/directory
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
   web:
     image: ai_demo-web
     build: ./services/web
     environment:
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+      DIRECTORY_SECRET_FILE: /directory/secret
       <<: *database
+    volumes:
+      - directory_secret:/directory:ro
     depends_on:
+      directory:
+        condition: service_completed_successfully
       keycloak:
         condition: service_healthy
       postgres:
@@ -228,6 +246,7 @@ networks:
     driver: bridge
 
 volumes:
+  directory_secret:
   postgres_data:
   elasticsearch_data:
   grafana_data:

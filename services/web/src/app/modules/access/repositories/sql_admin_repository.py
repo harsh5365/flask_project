@@ -3,10 +3,20 @@ from uuid import UUID
 
 from sqlalchemy import Engine, text
 
+from app.modules.access.activity import Activity
+
 
 class SQLAdminRepository:
     def __init__(self, engine: Engine):
         self.engine = engine
+
+    def logs(self, limit: int) -> list[Activity]:
+        with self.engine.connect() as db:
+            rows = db.execute(text("""
+                SELECT occurred_at, event_type, metadata->>'actor', metadata->>'category'
+                FROM analytics.event ORDER BY occurred_at DESC, id DESC LIMIT :limit
+            """), {"limit": limit})
+            return [Activity(*row) for row in rows]
 
     def analytics(self) -> dict[str, int]:
         with self.engine.connect() as db:

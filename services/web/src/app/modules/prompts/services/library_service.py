@@ -61,6 +61,8 @@ class LibraryService:
         # Generation can outlast the original sharing permission.
         if self.repository.revision(actor, key, version) is None:
             return None
+        if original.public:
+            self.repository.record_run(key)
         return output
 
     def collections(self, actor: str) -> list[str]:

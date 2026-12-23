@@ -36,6 +36,8 @@ All routes below require a Keycloak bearer token.
 - `PUT /prompts/{id}` replaces the current draft with a new version. Only the owner can save. Include `public` to keep a prompt published.
 - `GET /prompts/{id}` reads the latest authorized version.
 - `GET /prompts?q=...` combines keyword and vector results, then checks current access and version in PostgreSQL.
+- `GET /prompts/discover` returns prompt cards, matching creators and personal collections, public categories and a `degraded` flag. Use `rank=relevance&q=...` to search public and owned prompts. Text matches remain available when embedding or index requests fail. Use `suggest=true` for fast text-only suggestions. Public rankings are `recent` (default), `trending`, `starred`, `executed` and `featured`. Optional `category` and `creator` filters match exact names.
+- The API learns non-email Keycloak handles on create, edit or opening My prompts. Existing creators appear by name after one of those actions. The migration reads existing categories from indexing events. Public run totals start with the migration and store only hourly prompt counts.
 - `GET /prompts/explore` lists current public prompts. Use `q` for case-insensitive title or tag matches, including `#tag` (encode the hash as `%23`). Use `include_mine=true` for global search including the caller’s private prompts. The `featured=true` filter always returns only curated public prompts.
 - `GET /prompts/collections` lists the caller’s named collections with visible items. `GET /prompts/{id}/library` returns ownership, saved list names, star count, the caller’s star status and their reported version numbers.
 - `PUT /prompts/{id}/star` and `DELETE /prompts/{id}/star` set and clear the caller’s star on a public prompt.
@@ -48,6 +50,8 @@ All routes below require a Keycloak bearer token.
 
 The Keycloak admin role is required for all of these endpoints. An admin has the same prompt visibility as a regular user.
 
+- `GET /admin/users?offset=0&limit=25` returns a total and up to 100 Keycloak users. Use `limit=0` for the total alone. The API returns 503 if the directory is unavailable.
+- `GET /admin/logs?limit=50` lists up to 100 recent analytics events with UTC timestamps, types, actor IDs and categories.
 - `GET /admin/analytics` returns event counts by type.
 - `PUT /admin/featured/{id}?enabled=true` features a public prompt. Making it private clears the flag.
 - `PUT /admin/grants/{uuid}?account={subject}&amount=5` adds positive whole credits and records the admin. Reuse the same UUID on retries. Conflicting reuse returns 409. The target is a Keycloak subject from the configured realm.

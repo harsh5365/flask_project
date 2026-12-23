@@ -22,3 +22,17 @@ export type LibraryState = {
   starred: boolean;
   reported_versions: number[];
 };
+
+export type Discovery = {
+  items: (LibraryItem & {
+    creator: string | null;
+    category: string | null;
+    stars: number;
+    runs: number;
+    trending: number;
+  })[];
+  creators: string[];
+  collections: string[];
+  categories: string[];
+  degraded: boolean;
+};

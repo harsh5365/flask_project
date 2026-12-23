@@ -12,4 +12,5 @@ These questions remain open. Confirmed decisions live in the linked concern file
 | OPEN-04 | [Execution](execution.md) | Set retention periods for inputs, outputs and execution metadata. |
 | OPEN-05 | [Analytics](analytics.md) | Review [event contracts](analytics/events.md) and [metric formulas](analytics/metrics.md). Decide which moderation actions admins can perform. |
 | OPEN-06 | [Operations](architecture.md) | Choose telemetry tools and define which actions produce audit events. |
-| OPEN-07 | [Discovery](discovery.md) | Define category vocabulary, ranking rules and collection visibility. |
+
+OPEN-07 is recorded in the [discovery rules](../requirements/discovery.md#discovery-rules).

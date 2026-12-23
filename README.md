@@ -37,11 +37,15 @@ Open [Prompt Manager](http://127.0.0.1:3000/) using the exact host shown so the 
 | Local account | Password variable | Platform access |
 | --- | --- | --- |
 | `demo-user` | `DEMO_USER_PASSWORD` | Prompts |
-| `demo-admin` | `DEMO_ADMIN_PASSWORD` | Prompts and admin dashboards |
+| `demo-admin` | `DEMO_ADMIN_PASSWORD` | Admin panel and Grafana |
+
+Admins land on the [admin panel](http://127.0.0.1:3000/admin). The sidebar opens the Keycloak user directory, platform model settings, recent application activity and Grafana. The overview counts all realm users, including disabled accounts. Admin sessions visiting the prompt workspace return to the panel. Prompt API permissions are unchanged.
+
+Compose runs `directory` at startup to provision a confidential `prompt-directory` client with the Keycloak `view-users` role and `kc-admin-api` scope. It stores the client secret in a dedicated volume mounted read-only by the API. For a host-run API set `DIRECTORY_SECRET_FILE` to a private file containing that client secret. Without it the directory shows as unavailable.
 
 The application admin role is separate from Keycloak administration. Use **Sign out** and confirm in Keycloak before switching accounts. These accounts and HTTP settings are for local development only.
 
-Signing in opens [My prompts](http://127.0.0.1:3000/prompts). Use the sidebar for My prompts and Bookmarks. Press `/` or use the header search to find your own and public prompts by title or tag. Press Enter for all matches. Explore and Featured show public prompts only.
+Signing in opens [My prompts](http://127.0.0.1:3000/prompts). Use the sidebar for My prompts and Bookmarks. Press `/` or use the header search to find prompts, creators and your personal collections. Press Enter to include semantic matches. In Explore, filter public prompts by AI-generated category or browse recently published, trending, most starred, most executed and featured prompts. Trending counts active stars and successful public runs equally over seven days.
 
 - **Create a prompt.** Select **New prompt**, add a system message such as `Translate into {{language}}` and a user message, then enter a language in the preview. Saving keeps the template and discards preview values.
 - **Control access.** Prompts start private. Switch to **Public** and save to make every revision available to signed-in users automatically. Making the prompt private again revokes access to its history. Independent forks remain available to their owners.
@@ -68,7 +72,7 @@ With the stack running, add 25 private templates to `demo-user` from the reposit
 docker compose run --rm smoke python /tests/seed_prompts.py
 ```
 
-Append `--role admin` to target `demo-admin`. Sign in as the selected account and open [My prompts](http://127.0.0.1:3000/prompts). Each template has a `sample` tag, a category and preview variables. The seeder skips exact title matches in that account. Renaming a sample makes its original title available again.
+Sign in as `demo-user` and open [My prompts](http://127.0.0.1:3000/prompts). Each template has a `sample` tag, a category and preview variables. The seeder skips exact title matches in that account. Renaming a sample makes its original title available again.
 
 The [templates](tests/seed_prompts.py) are original examples inspired by the common uses described in [OpenAI’s ChatGPT usage study](https://openai.com/index/how-people-are-using-chatgpt/).
 

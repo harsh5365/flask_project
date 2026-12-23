@@ -1,12 +1,22 @@
 from decimal import Decimal
 from uuid import UUID
 
+from app.modules.access.activity import Activity
+from app.modules.access.directory_page import DirectoryPage
 from app.modules.access.repositories.admin_repository import AdminRepository
+from app.modules.access.repositories.directory_repository import DirectoryRepository
 
 
 class AdminService:
-    def __init__(self, repository: AdminRepository):
+    def __init__(self, repository: AdminRepository, directory: DirectoryRepository):
         self.repository = repository
+        self.directory = directory
+
+    def users(self, offset: int, limit: int) -> DirectoryPage:
+        return self.directory.users(offset, limit)
+
+    def logs(self, limit: int) -> list[Activity]:
+        return self.repository.logs(limit)
 
     def analytics(self) -> dict[str, int]:
         return self.repository.analytics()

@@ -1,5 +1,8 @@
 from uuid import UUID
 
+from app.modules.prompts.discovery import Ranking
+from app.modules.prompts.errors import SearchUnavailable
+from app.modules.prompts.discovery_results import DiscoveryResults
 from app.modules.prompts.entities import Prompt
 from app.modules.prompts.message import Message
 from app.modules.prompts.repositories.prompt_repository import PromptRepository
@@ -56,3 +59,33 @@ class PromptService:
             for key, version in hits
             if key in current and current[key].version == version
         ]
+
+    def identify(self, actor: str, handle: str | None) -> None:
+        if handle:
+            self.repository.identify(actor, handle)
+
+    def discover(
+        self, actor: str, query: str, rank: Ranking, category: str, creator: str,
+        suggest: bool = False,
+    ) -> DiscoveryResults:
+        query = query.strip()
+        hits = []
+        degraded = False
+        if query and not suggest:
+            try:
+                hits = self.index.search(query, actor)
+            except SearchUnavailable:
+                degraded = True
+        items = self.repository.discover(actor, query, rank, category, creator, hits)
+        creators, collections = [], []
+        if query and rank == "relevance":
+            term = query.casefold()
+            creators = sorted({
+                item.creator for item in items
+                if item.creator and term in item.creator.casefold()
+            })
+            collections = [
+                name for name in self.repository.collections(actor)
+                if term in name.casefold()
+            ]
+        return DiscoveryResults(items, creators, collections, self.repository.categories(), degraded)

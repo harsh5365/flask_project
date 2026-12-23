@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Compass, FileText, Search, Star } from "lucide-react";
-import type { LibraryItem } from "./types";
+import type { Discovery } from "./types";
 
 export default function GlobalSearch({ initialQuery }: { initialQuery: string }) {
   const container = useRef<HTMLElement>(null);
@@ -39,7 +39,7 @@ export default function GlobalSearch({ initialQuery }: { initialQuery: string })
     };
   }, [open]);
 
-  const [results, setResults] = useState<LibraryItem[] | null>(null);
+  const [results, setResults] = useState<Discovery | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -51,7 +51,7 @@ export default function GlobalSearch({ initialQuery }: { initialQuery: string })
       try {
         const response = await fetch(`/prompts/search?${params}`, { signal, cache: "no-store" });
         if (!response.ok || response.redirected) throw new Error("Search failed");
-        const data: LibraryItem[] = await response.json();
+        const data: Discovery = await response.json();
         if (!signal.aborted) setResults(data);
       } catch {
         if (!signal.aborted) setFailed(true);
@@ -84,7 +84,7 @@ export default function GlobalSearch({ initialQuery }: { initialQuery: string })
         <input type="hidden" name="view" value="search" />
         <Search aria-hidden="true" />
         <input ref={input} name="q" type="search" maxLength={500} autoComplete="off" spellCheck={false}
-          placeholder="Search prompts" aria-label="Search your prompts and public prompts"
+          placeholder="Prompts, creators, collections" aria-label="Search your prompts and public prompts"
           aria-keyshortcuts="/" value={query}
           onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
           onChange={(event) => {
@@ -107,10 +107,20 @@ export default function GlobalSearch({ initialQuery }: { initialQuery: string })
           </a>}
           {term && <div role="status">
             {failed ? "Search failed. Try again or sign back in." :
-              !results ? "Searching…" : !results.length ? "No matches in your prompts or public prompts" :
-              `${results.length} ${results.length === 1 ? "prompt" : "prompts"}`}
+              !results ? "Searching…" : !results.items.length ? "Press Enter to search by meaning" :
+              `${results.items.length} ${results.items.length === 1 ? "prompt" : "prompts"}`}
           </div>}
-          {term && results?.slice(0, 5).map((item) => (
+          {term && results?.creators.slice(0, 2).map(name => (
+            <a key={name} href={`/prompts?view=search&creator=${encodeURIComponent(name)}`}>
+              <Compass /><span>Creator · {name}</span><ArrowRight />
+            </a>
+          ))}
+          {term && results?.collections.slice(0, 2).map(name => (
+            <a key={name} href={`/prompts?view=saved&collection=${encodeURIComponent(name)}`}>
+              <FileText /><span>Collection · {name}</span><ArrowRight />
+            </a>
+          ))}
+          {term && results?.items.slice(0, 5).map((item) => (
             <a key={item.id} href={`/prompts?view=search&id=${item.id}`}>
               <FileText />
               <span>
@@ -122,7 +132,7 @@ export default function GlobalSearch({ initialQuery }: { initialQuery: string })
           ))}
           <a href="/prompts?view=explore">
             <Compass />
-            <span>Explore all public prompts{!term && <small>Browse by title or tag</small>}</span>
+            <span>Explore all public prompts{!term && <small>Browse by category or ranking</small>}</span>
             <ArrowRight />
           </a>
           {!term && (

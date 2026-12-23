@@ -25,4 +25,7 @@ class Keycloak:
         roles = claims.get("realm_access", {}).get("roles", [])
         if not isinstance(roles, list) or not ("admin" in roles or "user" in roles):
             raise PermissionError
-        return Account(self.issuer, claims["sub"], "admin" in roles)
+        handle = claims.get("preferred_username")
+        if not isinstance(handle, str) or "@" in handle:
+            handle = None
+        return Account(self.issuer, claims["sub"], "admin" in roles, handle)

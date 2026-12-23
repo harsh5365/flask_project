@@ -2,8 +2,12 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
+from app.modules.access.activity import Activity
+
 
 class AdminRepository(Protocol):
+    def logs(self, limit: int) -> list[Activity]: ...
+
     def analytics(self) -> dict[str, int]: ...
 
     def models(self) -> dict[str, bool]: ...

@@ -60,6 +60,13 @@ def process(engine: Engine, key: UUID, index: SearchIndex) -> None:
         if category:
             db.execute(
                 text("""
+                UPDATE prompts.version SET category=:category
+                WHERE prompt_id=:id AND version=:version
+            """),
+                {"id": job.id, "version": job.version, "category": category},
+            )
+            db.execute(
+                text("""
                 INSERT INTO prompts.outbox (prompt_id,version,queue,event_type,metadata)
                 VALUES (:id,:version,'analytics','indexing.completed',
                         jsonb_build_object('category',CAST(:category AS text)))

@@ -1,14 +1,14 @@
 # Prompt Manager project status
 
-[Product requirements](requirements.md) · [Local setup](README.md) · Reviewed 2026-12-22
+[Product requirements](requirements.md) · [Local setup](README.md) · Reviewed 2026-12-23
 
-**14 of 42 confirmed requirements meet their acceptance checks (33.3%).** All five architecture checks passed. Each requirement has equal weight. Partial implementations and developer tools do not increase the count.
+**17 of 42 confirmed requirements meet their acceptance checks (40.5%).** All five architecture checks passed. Each requirement has equal weight. Partial implementations and developer tools do not increase the count.
 
-**Sharing and revocation are implemented.** In the [demo](requirements.md#first-end-to-end-demonstration), Alice can publish a versioned template. Bob can browse Explore, compare revisions, fork and run a saved version locally. Making the original private revokes access while preserving Bob’s fork. The full walkthrough still needs semantic search in the UI, funded provider runs, delivery and run reporting.
+**Sharing and revocation are implemented.** In the [demo](requirements.md#first-end-to-end-demonstration), Alice can publish a versioned template. Bob can browse Explore, compare revisions, fork and run a saved version locally. Making the original private revokes access while preserving Bob’s fork. The full walkthrough still needs funded provider runs, delivery and run reporting.
 
 ## Available for testing
 
-- **Prompt workspace.** [My prompts](services/frontend/app/prompts/library.tsx) and Bookmarks have local filters. The header searches owned and public prompts by title or tag. Bookmarks also lists personal collections. The [editor](services/frontend/app/prompts/editor.tsx) supports ordered messages, variable previews, change notes, highlighted differences and restore. Saving keeps the template and discards preview values. Restoring creates a new revision.
+- **Prompt workspace.** [My prompts](services/frontend/app/prompts/library.tsx) and Bookmarks have local filters. The header suggests prompts, creators and personal collections. Press Enter for hybrid search. Bookmarks also lists personal collections. The [editor](services/frontend/app/prompts/editor.tsx) supports ordered messages, variable previews, change notes, highlighted differences and restore. Saving keeps the template and discards preview values. Restoring creates a new revision.
 - **Sample data.** The [seeder](tests/seed_prompts.py) created 25 private templates for `demo-user`. Search for `sample` in the header. Running it again skipped all 25 matching titles. See [setup instructions](README.md#sample-prompts) for seeding either demo account.
 - **Appearance.** The [theme switch](services/frontend/app/theme-toggle.tsx) is available on the welcome page and in the workspace. It follows the system theme by default, remembers overrides in browser storage and syncs changes across tabs.
 
@@ -41,7 +41,7 @@
 | [Architecture](docs/status/architecture.md) | 5/5 | PostgreSQL, worker recovery, queue isolation, local models and reporting verified. |
 | [Access](docs/status/access.md) | 4/4 | Keycloak roles, owner controls, independent forks, local run permissions and immediate revocation verified. Admin checks cover analytics, curation, grants and model settings. |
 | [Prompts](docs/status/prompts.md) | 4/4 | Verified templates, two collections following restore, local runs on a previous revision, independent forks, stars, bookmarks and reports. |
-| [Discovery](docs/status/discovery.md) | 0/3 | [API search](services/web/src/app/modules/prompts/repositories/elastic_index.py) combines keyword and vector matches. User tags are separate from generated categories. Header search matches titles and tags in PostgreSQL. Explore and Featured list public prompts. Creator and collection search, rankings and full acceptance testing remain. |
+| [Discovery](docs/status/discovery.md) | 3/3 | Hybrid search, creator and collection visibility, category browsing and five public rankings verified. |
 | [Execution](docs/status/execution.md) | 0/4 | Local Qwen runs selected versions. OpenAI, Anthropic, streaming, queued execution and run history remain open. |
 | [Credits and keys](docs/status/credits-and-keys.md) | 0/4 | Admin grants and model eligibility settings persist. Signup allocations, caps, settlement and key management remain. |
 | [Delivery](docs/status/delivery.md) | 0/2 | No delivery jobs. |
@@ -56,14 +56,13 @@ The frontend passed TypeScript checks and a production build. Chrome checks cove
 
 The [access tests](services/web/tests/test_visibility.py) verified revocation with a stale Elasticsearch index and a real local model run. They also cover immediate denial during generation, independent fork ownership and admin permissions. Chrome checks covered bookmarks and library navigation.
 
-The [prompt API tests](services/web/tests/test_prompts.py) cover privacy, version access and restore. The [index smoke test](tests/index_smoke.py) checks separate tags, private visibility, out-of-order indexing and paraphrased retrieval. The [discovery acceptance check](docs/requirements/discovery.md#acceptance-check) also requires proving that execution output stays out of search.
+The [prompt API tests](services/web/tests/test_prompts.py) cover privacy, version access and restore. The [index smoke test](tests/index_smoke.py) checks separate tags, private visibility, out-of-order indexing and paraphrased retrieval. The [discovery acceptance check](docs/requirements/discovery.md#acceptance-check) passed with public and private prompts and a unique phrase from a local run.
 
 ## Suggested build order
 
 1. **Verify sharing and revisions in the browser.** Have Alice save a private template, share it and revise it. Confirm Bob can compare versions but cannot edit. Repeat the API revocation scenario through the browser.
-2. **Extend discovery.** Expose hybrid search in the UI, add creator and collection search, and complete category browsing and rankings.
-3. **Run and deliver.** Connect funding, both providers, streaming, queued jobs, history and email. Simulate a timeout and a failed email to check for duplicate costs.
-4. **Verify reporting.** Complete dashboard metrics and run the full Alice and Bob demo. Check creator and runner attribution and direct access denial.
+2. **Run and deliver.** Connect funding, both providers, streaming, queued jobs, history and email. Simulate a timeout and a failed email to check for duplicate costs.
+3. **Verify reporting.** Complete dashboard metrics and run the full Alice and Bob demo. Check creator and runner attribution and direct access denial.
 
 ## Updating progress
 

@@ -1,6 +1,8 @@
 from typing import Protocol
 from uuid import UUID
 
+from app.modules.prompts.discovery import Ranking
+from app.modules.prompts.discovery_item import DiscoveryItem
 from app.modules.prompts.entities import Prompt
 from app.modules.prompts.library_state import LibraryState
 from app.modules.prompts.message import Message
@@ -47,3 +49,14 @@ class PromptRepository(Protocol):
     def star(self, actor: str, key: UUID, enabled: bool) -> bool: ...
 
     def report(self, actor: str, key: UUID, version: int, reason: str) -> bool: ...
+
+    def record_run(self, key: UUID) -> None: ...
+
+    def identify(self, actor: str, handle: str) -> None: ...
+
+    def discover(
+        self, actor: str, query: str, rank: Ranking, category: str,
+        creator: str, hits: list[tuple[UUID, int]],
+    ) -> list[DiscoveryItem]: ...
+
+    def categories(self) -> tuple[str, ...]: ...

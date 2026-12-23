@@ -9,6 +9,7 @@ from app.database import create_database
 from app.modules.access.admin_controller import router as admin_router
 from app.modules.access.controller import router as access_router
 from app.modules.access.keycloak import Keycloak
+from app.modules.access.repositories.keycloak_directory_repository import KeycloakDirectoryRepository
 from app.modules.access.repositories.sql_admin_repository import SQLAdminRepository
 from app.modules.access.services.admin_service import AdminService
 from app.modules.prompts.controller import router as prompts_router
@@ -36,7 +37,7 @@ def create_app(test_config: dict | None = None) -> FastAPI:
     repository = SQLPromptRepository(engine)
     app.state.prompts = PromptService(repository, ElasticIndex())
     app.state.library = LibraryService(repository, OllamaRunner())
-    app.state.admin = AdminService(SQLAdminRepository(engine))
+    app.state.admin = AdminService(SQLAdminRepository(engine), KeycloakDirectoryRepository())
     app.include_router(admin_router)
     app.include_router(library_router)
     app.include_router(prompts_router)

@@ -5,6 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.modules.access import require_user
 from app.modules.access.entities import Account
+from app.modules.prompts.discovery import Ranking
+from app.modules.prompts.discovery_results import DiscoveryResults
 from app.modules.prompts.entities import Prompt
 from app.modules.prompts.errors import SearchUnavailable
 from app.modules.prompts.schemas import Draft
@@ -29,6 +31,7 @@ def create(
     user: Annotated[Account, Depends(require_user)],
     prompts: Annotated[PromptService, Depends(service)],
 ) -> Prompt:
+    prompts.identify(user.subject, user.handle)
     return found(
         prompts.save(
             user.subject,
@@ -49,6 +52,7 @@ def revise(
     user: Annotated[Account, Depends(require_user)],
     prompts: Annotated[PromptService, Depends(service)],
 ) -> Prompt:
+    prompts.identify(user.subject, user.handle)
     return found(
         prompts.save(
             user.subject,
@@ -67,6 +71,7 @@ def mine(
     user: Annotated[Account, Depends(require_user)],
     prompts: Annotated[PromptService, Depends(service)],
 ) -> list[Prompt]:
+    prompts.identify(user.subject, user.handle)
     return prompts.owned(user.subject)
 
 
@@ -90,6 +95,19 @@ def restore(
     prompts: Annotated[PromptService, Depends(service)],
 ) -> Prompt:
     return found(prompts.restore(user.subject, key, version))
+
+
+@router.get("/discover")
+def discover(
+    user: Annotated[Account, Depends(require_user)],
+    prompts: Annotated[PromptService, Depends(service)],
+    q: Annotated[str, Query(max_length=500)] = "",
+    suggest: bool = False,
+    rank: Ranking = "recent",
+    category: Annotated[str, Query(max_length=100)] = "",
+    creator: Annotated[str, Query(max_length=255)] = "",
+) -> DiscoveryResults:
+    return prompts.discover(user.subject, q, rank, category, creator, suggest)
 
 
 @router.get("/{key}")

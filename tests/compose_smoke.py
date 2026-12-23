@@ -23,11 +23,32 @@ send(client, api + "/prompts/mine", headers={"Authorization": "Bearer invalid"},
 user, admin = token("user"), token("admin")
 assert not json.loads(send(client, api + "/me", headers=user))["admin"]
 assert json.loads(send(client, api + "/me", headers=admin))["admin"]
-for route in ("/admin/analytics", "/admin/models"):
+for route in ("/admin/analytics", "/admin/models", "/admin/users", "/admin/logs"):
     send(client, api + route, status=401)
     send(client, api + route, headers=user, status=403)
     send(client, api + route, headers=admin)
-for route in ("/prompts/explore", "/prompts/saved", "/prompts/collections"):
+directory = json.loads(send(client, api + "/admin/users?limit=1", headers=admin))
+assert directory["total"] >= 2 and len(directory["users"]) == 1
+assert set(directory["users"][0]) == {"id", "username", "email", "enabled"}
+assert json.loads(send(client, api + "/admin/users?limit=0", headers=admin)) == {
+    "total": directory["total"], "users": []
+}
+events = json.loads(send(client, api + "/admin/logs?limit=5", headers=admin))
+assert len(events) <= 5
+assert all(set(row) == {"occurred_at", "event_type", "actor", "category"} for row in events)
+admin_browser = browser()
+auth = send(admin_browser, site + "/auth/login", status=307)
+assert send(admin_browser, login(admin_browser, auth, "admin"), status=307) == "/"
+assert send(admin_browser, site + "/", status=307) == "/admin"
+assert send(admin_browser, site + "/prompts?view=explore", status=307) == "/admin"
+overview = send(admin_browser, site + "/admin")
+assert "Admin panel" in overview and "Total users" in overview and "Events by type" in overview
+assert "My prompts" not in overview and "Explore" not in overview and 'href="/prompts' not in overview
+assert f'href="{grafana}"' in overview and "Sign out" in overview
+assert directory["users"][0]["username"] in html.unescape(send(admin_browser, site + "/admin?view=users"))
+assert "Platform model settings" in send(admin_browser, site + "/admin?view=models")
+assert "Recent activity" in send(admin_browser, site + "/admin?view=logs")
+for route in ("/prompts/discover", "/prompts/explore", "/prompts/saved", "/prompts/collections"):
     send(client, api + route, status=401)
     send(client, api + route, headers=user)
 send(client, api + "/tasks", headers=user, status=404)
@@ -36,6 +57,7 @@ auth_url = send(client, site + "/auth/login", status=307)
 callback = login(client, auth_url, "user")
 assert send(client, callback, status=307) == "/"
 assert send(client, site + "/", status=307) == "/prompts"
+assert send(client, site + "/admin?view=users", status=307) == "/prompts"
 page = send(client, site + "/prompts")
 assert "Sign out" in page and "Shared tasks" not in page
 assert "theme-toggle" in page and "Explore" in page and "Bookmarks" in page
@@ -43,7 +65,12 @@ assert "My prompts" in page and "New prompt" in page and "Search your prompts an
 sidebar = re.search(r"<aside.*?</aside>", page, re.S)[0]
 assert sidebar.count("<a ") == 2 and "Explore" not in sidebar and "<input" not in sidebar
 assert "Template preview" in send(client, site + "/prompts?view=new")
-assert "All public" in send(client, site + "/prompts?view=explore&q=sample")
+explore = send(client, site + "/prompts?view=explore")
+for label in ("All public categories", "Trending", "Recently published", "Most starred", "Most executed", "Featured"):
+    assert label in explore
+for rank in ("trending", "starred", "executed", "recent", "featured"):
+    cards = json.loads(send(client, api + "/prompts/discover?rank=" + rank, headers=user))["items"]
+    assert all(card["public"] and "owner_id" not in card for card in cards)
 assert "Personal collections" in send(client, site + "/prompts?view=saved")
 public = json.loads(send(client, api + "/prompts/explore", headers=user))
 if public:
@@ -57,15 +84,18 @@ if public:
     assert detail.index("Run locally") < detail.index("Template preview")
     assert "Collections" in detail and "star" in detail.lower() and "Fork" in detail
     assert "Report version" in detail or "reported." in detail
-matches = json.loads(send(client, site + "/prompts/search?q=sample"))
+matches = json.loads(send(client, site + "/prompts/search?q=sample"))["items"]
 mine = json.loads(send(client, api + "/prompts/mine", headers=user))
 mine_ids = {item["id"] for item in mine}
 assert {item["id"] for item in mine if "sample" in item["tags"]} <= {item["id"] for item in matches}
 assert "All results" in send(client, site + "/prompts?view=search&q=sample")
+bodies = {item["id"]: item["body"] for item in mine + public}
 for match in matches:
     assert match["public"] or match["id"] in mine_ids
     assert "body" not in match and "messages" not in match
-    assert any("sample" in value.lower() for value in [match["title"], *match["tags"]])
+    values = [match["title"], *match["tags"], match["category"] or "",
+              match["creator"] or "", bodies[match["id"]]]
+    assert any("sample" in value.lower() for value in values)
 assert send(client, callback, status=307) == "/?login=failed"
 action = re.search(r'name="(\$ACTION_ID_[^"]+)"', page)[1]
 body = f'--test\r\nContent-Disposition: form-data; name="{action}"\r\n\r\n\r\n--test--\r\n'
