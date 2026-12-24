@@ -1,7 +1,9 @@
-import { Bookmark, Files } from "lucide-react";
+import { Bookmark, Files, SlidersHorizontal } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { Header } from "../shell";
 import { request, workspaceRole } from "../request";
+import RunSettings from "./run-settings";
+import type { Options } from "./run-types";
 import Editor from "./editor";
 import Library from "./library";
 import { libraryItem, type Discovery, type LibraryState, type Prompt } from "./types";
@@ -23,21 +25,29 @@ export default async function Prompts({ searchParams }: PageProps<"/prompts">) {
   const selected = section === "saved" && typeof collection === "string" ? collection : "bookmarks";
   const collections = () => read<string[]>("/prompts/collections");
   let content;
-  if (id !== undefined || view === "new") {
-    if (id !== undefined && (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))) notFound();
-    const [history, state, names] = id ? await Promise.all([
-      read<Prompt[]>(`/prompts/${id}/versions`),
-      read<LibraryState>(`/prompts/${id}/library`),
-      collections(),
-    ]) : [[], null, []];
-    content = (
-      <Editor
-        key={`${id}-${history[0]?.version}`}
-        history={history}
-        state={state}
-        collections={names}
-      />
-    );
+  if (view === "settings" || id !== undefined || view === "new") {
+    if (view === "settings") {
+      content = <RunSettings options={await read<Options>("/runs/settings")} />;
+    } else {
+      if (id !== undefined && (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))) notFound();
+      const [options, [history, state, names]] = await Promise.all([
+        read<Options>(id ? `/runs/settings?prompt=${id}` : "/runs/settings"),
+        id ? Promise.all([
+          read<Prompt[]>(`/prompts/${id}/versions`),
+          read<LibraryState>(`/prompts/${id}/library`),
+          collections(),
+        ]) : [[], null, []] as [Prompt[], null, string[]],
+      ]);
+      content = (
+        <Editor
+          key={`${id}-${history[0]?.version}`}
+          options={options}
+          history={history}
+          state={state}
+          collections={names}
+        />
+      );
+    }
   } else if (searchable) {
     const sort = view === "search" ? "relevance" : view === "featured" ? "featured" :
       typeof rank === "string" && ["starred", "executed", "trending"].includes(rank) ? rank : "recent";
@@ -63,11 +73,14 @@ export default async function Prompts({ searchParams }: PageProps<"/prompts">) {
       <main className="studio">
         <aside>
           <nav aria-label="Prompt library">
-            <a href="/prompts" aria-current={section === "mine" ? "page" : undefined}>
+            <a href="/prompts" aria-current={section === "mine" && view !== "settings" ? "page" : undefined}>
               <Files /> My prompts
             </a>
             <a href="/prompts?view=saved" aria-current={section === "saved" ? "page" : undefined}>
               <Bookmark /> Bookmarks
+            </a>
+            <a href="/prompts?view=settings" aria-current={view === "settings" ? "page" : undefined}>
+              <SlidersHorizontal /> Run settings
             </a>
           </nav>
         </aside>

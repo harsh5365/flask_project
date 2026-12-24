@@ -35,9 +35,9 @@ class LibraryService:
     def fork(self, actor: str, key: UUID, version: int) -> Prompt | None:
         return self.repository.fork(actor, key, version)
 
-    def run(
+    def render(
         self, actor: str, key: UUID, version: int, values: dict[str, str]
-    ) -> str | None:
+    ) -> tuple[Message, ...] | None:
         original = self.repository.revision(actor, key, version)
         if original is None:
             return None
@@ -57,13 +57,25 @@ class LibraryService:
             rendered.append(Message(message.role, content))
         if len("\n".join(m.content for m in rendered)) > 12000:
             raise ValueError("Oversized input")
-        output = self.runner.run(tuple(rendered))
-        # Generation can outlast the original sharing permission.
-        if self.repository.revision(actor, key, version) is None:
+        return tuple(rendered)
+
+    def run(
+        self, actor: str, key: UUID, version: int, values: dict[str, str]
+    ) -> str | None:
+        rendered = self.render(actor, key, version, values)
+        if rendered is None:
             return None
-        if original.public:
-            self.repository.record_run(key)
+        output = self.runner.run(rendered)
+        # Generation can outlast the original sharing permission.
+        current = self.repository.revision(actor, key, version)
+        if current is None:
+            return None
+        if current.public:
+            self.record_run(key)
         return output
+
+    def record_run(self, key: UUID) -> None:
+        self.repository.record_run(key)
 
     def collections(self, actor: str) -> list[str]:
         return self.repository.collections(actor)

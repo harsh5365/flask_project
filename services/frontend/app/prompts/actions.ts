@@ -33,32 +33,19 @@ export async function restore(id: string, version: number) {
   redirect("/prompts?id=" + id);
 }
 
-export type PromptOperation = "bookmark" | "remove" | "fork" | "run" | "star" | "unstar" | "report";
+export type PromptOperation = "bookmark" | "remove" | "fork" | "star" | "unstar" | "report";
 
 export async function applyVersionAction(
   id: string,
   version: number,
   operation: PromptOperation,
   values: Record<string, string>,
-): Promise<{ error?: string; output?: string }> {
+): Promise<{ error?: string }> {
   if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || !Number.isSafeInteger(version)) {
     return { error: "Invalid prompt." };
   }
   const path = `/prompts/${id}`;
   const revision = `${path}/versions/${version}`;
-  if (operation === "run") {
-    const response = await request(revision + "/run", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(values),
-      signal: AbortSignal.timeout(130000),
-    });
-    if (response.status === 503) return { error: "Local model unavailable." };
-    if (response.status === 422) return { error: "Check the variables and message length." };
-    if (!response.ok) return { error: "Prompt unavailable." };
-    const result: { output: string } = await response.json();
-    return result;
-  }
   if (operation === "fork") {
     const response = await request(revision + "/fork", { method: "POST" });
     if (!response.ok) return { error: "Prompt unavailable." };

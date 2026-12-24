@@ -14,6 +14,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "celery", extra = ["redis"] },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "psycopg", extra = ["binary"] },
@@ -26,6 +27,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.16.0" },
     { name = "celery", extras = ["redis"], specifier = ">=5.6,<6" },
+    { name = "cryptography", specifier = ">=46" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },

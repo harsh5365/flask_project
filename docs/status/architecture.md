@@ -8,4 +8,4 @@
 - [x] **ARC-04** [Ollama](../../compose.yaml) provisions Qwen3 4B and Qwen3 Embedding 0.6B. The [index check](../../tests/index_smoke.py) exercised local summary generation, classification and summary/query embeddings without provider credentials or credits.
 - [x] **ARC-05** [Reporting](../../services/web/src/app/modules/analytics/) ingests committed events and refreshes daily aggregates. [Grafana](../../infrastructure/grafana/) queries those aggregates and a live balance view. The reporting role saw a balance change with the scheduler paused. The [smoke test](../../tests/compose_smoke.py) verifies both views and Keycloak roles.
 
-Execution and email currently have dedicated workers without product handlers. The nine dashboards show initial event counts and live balances. Feature-specific metrics and the remaining event producers are tracked under [analytics](analytics.md).
+The execution worker processes saved runs. The email worker awaits a delivery handler. The nine dashboards show initial event counts and live balances. Feature-specific metrics and the remaining event producers are tracked under [analytics](analytics.md).

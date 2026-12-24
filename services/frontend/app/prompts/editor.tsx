@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import PromptAccess from "./prompt-access";
 import { restore, save } from "./actions";
+import type { Options } from "./run-types";
 import type { LibraryState, Message, Prompt } from "./types";
 
 const variable = /\{\{\s*([A-Za-z_][A-Za-z_0-9]*)\s*\}\}/g;
@@ -29,10 +30,11 @@ function lines(prompt: Prompt) {
   ];
 }
 
-export default function Editor({ history, state, collections }: {
+export default function Editor({ history, state, collections, options }: {
   history: Prompt[];
   state: LibraryState | null;
   collections: string[];
+  options: Options;
 }) {
   const editable = state?.owned ?? true;
   const latest = history[0];
@@ -354,6 +356,7 @@ export default function Editor({ history, state, collections }: {
           </article>}
           {snapshot && state && (
             <PromptAccess
+              options={options}
               key={snapshot.version}
               prompt={snapshot}
               state={state}

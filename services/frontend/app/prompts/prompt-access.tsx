@@ -1,53 +1,43 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Bookmark, Flag, GitFork, Play, Star } from "lucide-react";
+import Execution from "./execution";
+import { Bookmark, Flag, GitFork, Star } from "lucide-react";
 import { applyVersionAction, type PromptOperation } from "./actions";
+import type { Options } from "./run-types";
 import type { LibraryState, Prompt } from "./types";
 
 type Props = {
   prompt: Prompt;
   state: LibraryState;
   collections: string[];
+  options: Options;
   values: Record<string, string>;
   dirty: boolean;
 };
 
-export default function PromptAccess({ prompt, state, collections, values, dirty }: Props) {
+export default function PromptAccess({ prompt, state, collections, values, dirty, options }: Props) {
   const [pending, start] = useTransition();
-  const [running, setRunning] = useState(false);
   const [name, setName] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
-  const [output, setOutput] = useState("");
   const bookmarked = state.saved_in.includes("bookmarks");
   const reported = state.reported_versions.includes(prompt.version);
 
   function submit(operation: PromptOperation, data: Record<string, string> = {}) {
     setError("");
-    if (operation === "run") {
-      setRunning(true);
-      setOutput("");
-    }
     start(async () => {
       const result = await applyVersionAction(prompt.id, prompt.version, operation, data);
-      setRunning(false);
       if (result.error) return setError(result.error);
-      if (operation === "run") setOutput(result.output ?? "");
       if (operation === "bookmark" && data.collection) setName("");
     });
   }
 
   return (
     <article className="prompt-access">
-      <h2>Saved version {prompt.version}</h2>
-      <button className="primary" disabled={pending || dirty} onClick={() => submit("run", values)}>
-        <Play /> {running ? "Running locally…" : "Run locally"}
-      </button>
-      <small>{dirty ? "Save your edits before running or forking." : "Uses local Qwen with the preview values. No credits are spent."}</small>
-      {running && <p role="status">Waiting for local Qwen. This can take up to two minutes.</p>}
+      <h2>Run prompt · v{prompt.version}</h2>
+      <Execution options={options} prompt={prompt} values={values} dirty={dirty} />
       {error && <p role="alert">{error}</p>}
-      {output && <div aria-live="polite"><h2>Output</h2><pre>{output}</pre></div>}
       <div className="version-actions">
         <button className="secondary" disabled={pending} onClick={() => submit(bookmarked ? "remove" : "bookmark")}>
           <Bookmark fill={bookmarked ? "currentColor" : "none"} />
@@ -106,7 +96,7 @@ export default function PromptAccess({ prompt, state, collections, values, dirty
           </form>
         </details>
       ))}
-      {pending && !running && <small role="status">Working…</small>}
+      {pending && <small role="status">Working…</small>}
     </article>
   );
 }

@@ -100,7 +100,7 @@ export default function Library({ items, section, query, collections, selected, 
             {item.public && item.stars !== undefined && (
               <small>{item.stars} stars · {item.runs} runs{sort === "trending" && ` · ${item.trending} in 7 days`}</small>
             )}
-            {item.public && <small className="open-prompt">Open &amp; run <ArrowRight /></small>}
+            <small className="open-prompt">Open &amp; run <ArrowRight /></small>
             {item.tags.length > 0 && <span>{item.tags.map(tag => <small key={tag}>{tag}</small>)}</span>}
           </a>
         ))}

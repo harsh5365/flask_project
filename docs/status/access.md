@@ -13,4 +13,4 @@
 
 The [live test](../../services/web/tests/test_visibility.py) uses a disposable Elasticsearch index and an outer PostgreSQL transaction. Workers cannot see the pending jobs, so only the public version reaches the index. A second user bookmarks, forks and runs the shared prompt. After the owner makes it private, the raw index still matches. The API returns no search result, saved reference or Explore entry, and returns 404 for the original, history and known version run. The reader retains the fork. Additional tests cover revocation during generation, a named collection, featured status and non-owner admins.
 
-See the [run instructions](../../services/web/README.md#access-integration-test). The access checks use local execution. Paid providers, credit settlement and run history remain tracked under [execution](execution.md) and [funding](credits-and-keys.md).
+See the [run instructions](../../services/web/README.md#access-integration-test). The access checks use local execution. Personal-key providers, credit settlement and private history are tracked under [execution](execution.md) and [funding](credits-and-keys.md).

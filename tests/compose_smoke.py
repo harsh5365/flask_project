@@ -48,7 +48,7 @@ assert f'href="{grafana}"' in overview and "Sign out" in overview
 assert directory["users"][0]["username"] in html.unescape(send(admin_browser, site + "/admin?view=users"))
 assert "Platform model settings" in send(admin_browser, site + "/admin?view=models")
 assert "Recent activity" in send(admin_browser, site + "/admin?view=logs")
-for route in ("/prompts/discover", "/prompts/explore", "/prompts/saved", "/prompts/collections"):
+for route in ("/runs", "/runs/settings", "/prompts/discover", "/prompts/explore", "/prompts/saved", "/prompts/collections"):
     send(client, api + route, status=401)
     send(client, api + route, headers=user)
 send(client, api + "/tasks", headers=user, status=404)
@@ -63,7 +63,13 @@ assert "Sign out" in page and "Shared tasks" not in page
 assert "theme-toggle" in page and "Explore" in page and "Bookmarks" in page
 assert "My prompts" in page and "New prompt" in page and "Search your prompts and public prompts" in page
 sidebar = re.search(r"<aside.*?</aside>", page, re.S)[0]
-assert sidebar.count("<a ") == 2 and "Explore" not in sidebar and "<input" not in sidebar
+assert sidebar.count("<a ") == 3 and "Run settings" in sidebar and "Explore" not in sidebar and "<input" not in sidebar
+settings = send(client, site + "/prompts?view=settings")
+providers = json.loads(send(client, api + "/runs/settings", headers=user))["models"]
+assert "Personal API keys" in settings and "Max output tokens" not in settings
+assert {"openai", "anthropic", "gemini", "openrouter", "qwen", "deepseek", "zai"} <= providers.keys()
+for provider in providers.keys() - {"ollama"}:
+    assert f'id="{provider}"' in settings
 assert "Template preview" in send(client, site + "/prompts?view=new")
 explore = send(client, site + "/prompts?view=explore")
 for label in ("All public categories", "Trending", "Recently published", "Most starred", "Most executed", "Featured"):
@@ -81,7 +87,12 @@ if public:
     link = f"/prompts?view=search&id={key}"
     assert link in html.unescape(results) and "Open &amp; run" in results
     detail = send(client, site + link)
-    assert detail.index("Run locally") < detail.index("Template preview")
+    assert detail.index("Provider") < detail.index("Run in background") < detail.index("Template preview")
+    assert "Save prompt settings" in detail and "Temperature" in detail
+    for provider in providers:
+        assert f'value="{provider}"' in detail
+    assert "Run locally" in detail or "Run live" in detail
+    assert "Run in background" in detail and "Private run history" in detail
     assert "Collections" in detail and "star" in detail.lower() and "Fork" in detail
     assert "Report version" in detail or "reported." in detail
 matches = json.loads(send(client, site + "/prompts/search?q=sample"))["items"]

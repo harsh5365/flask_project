@@ -1,10 +1,8 @@
 # Prompt execution
 
-[Project status](../../status.md) · [Requirements and acceptance checks](../../docs/requirements/execution.md)
+[Project status](../../status.md) · [Requirements and acceptance checks](../requirements/execution.md) · [API and configuration](../../services/web/README.md#execution)
 
-[Local execution](../../services/web/src/app/modules/prompts/services/library_service.py) binds variables to a saved version and checks access before and after generation. OpenAI and Anthropic dispatch remain pending.
-
-- [ ] **RUN-01** Save provider, model, token limit and supported temperature settings. Implement OpenAI and Anthropic adapters. Bind each request to an authorized version and supplied values before dispatch.
-- [ ] **RUN-02** Stream live output and queue durable background runs. Test cancellation before dispatch and during supported streams. Preserve partial output and settle consumed usage.
-- [ ] **RUN-03** Add runner-only history with version, inputs, output, settings, status, timing, tokens and estimated cost. Test deletion, configurable expiry (OPEN-04) and denial to other users including admins.
-- [ ] **RUN-04** Fail fast on invalid credentials. Back off on rate limits and bound safe retries. Simulate worker interruption and ambiguous timeouts. Verify no duplicate submissions or charges.
+- [x] **RUN-01** The [editor](../../services/frontend/app/prompts/execution.tsx) saves personal settings per prompt, separately from [provider keys](credits-and-keys.md). The [service](../../services/web/src/app/modules/execution/services/run_service.py) validates variables and checks the selected version again on dispatch. [Provider tests](../../services/web/tests/test_execution.py) simulate OpenAI, Anthropic, Google Gemini, OpenRouter, Qwen, DeepSeek and Z.ai with personal keys and verify version 2 reaches the provider after version 3 is saved. Live paid requests have not been tested.
+- [ ] **RUN-02** [Celery](../../services/web/src/app/worker.py) processes durable queued runs. The [Compose check](../../tests/execution_smoke.py) follows a real Qwen run over the authenticated event stream. Tests cover queued cancellation and stopping an active stream with partial output. Platform usage settlement is pending.
+- [x] **RUN-03** [PostgreSQL](../../services/web/src/app/modules/execution/repositories/sql_run_repository.py) stores version, inputs, settings, response, status, timing, reported usage and cost estimates. [Tests](../../services/web/tests/test_execution.py) cover deletion, configurable expiry and denial to other users including admins. The provisional retention period is 30 days for the entire record pending OPEN-04.
+- [ ] **RUN-04** [Provider handling](../../services/web/src/app/modules/execution/repositories/http_provider.py) stops on invalid credentials, backs off on rate limits and bounds connection retries. Tests verify that ambiguous timeouts and stale claims cannot cause a second submission. Duplicate-charge verification awaits platform funding.

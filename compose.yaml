@@ -29,6 +29,7 @@ services:
     build: ./services/web
     environment:
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+      EXECUTION_ENCRYPTION_KEY: ${EXECUTION_ENCRYPTION_KEY:-}
       DIRECTORY_SECRET_FILE: /directory/secret
       <<: *database
     volumes:
@@ -60,6 +61,9 @@ services:
 
   execution:
     <<: *worker
+    environment:
+      <<: *database
+      EXECUTION_ENCRYPTION_KEY: ${EXECUTION_ENCRYPTION_KEY:-}
     command: celery -A app.worker worker -Q execution --concurrency=1 -l INFO
 
   analytics:
@@ -72,6 +76,9 @@ services:
 
   maintenance:
     <<: *worker
+    environment:
+      <<: *database
+      RUN_RETENTION_DAYS: ${RUN_RETENTION_DAYS:-30}
     command: celery -A app.worker worker -Q maintenance --concurrency=1 -l INFO
 
   scheduler:

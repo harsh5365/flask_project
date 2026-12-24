@@ -46,6 +46,21 @@ All routes below require a Keycloak bearer token.
 - `POST /prompts/{id}/versions/{version}/fork` copies a public revision into a new private prompt with a source reference in its first change note.
 - `POST /prompts/{id}/versions/{version}/run` takes a JSON object mapping variable names to strings, such as `{"language":"French"}`. It runs the selected saved version on local Qwen and returns `output`. The API does not store the response or spend credits.
 
+### Execution
+
+All routes require a signed-in user. The older synchronous local endpoint above remains available for clients that do not want stored history.
+
+- `GET /runs/settings` returns supported models, key storage availability and masked personal key identifiers. Use `GET /runs/settings?prompt=<uuid>` to load personal settings for an accessible prompt and `PUT /runs/settings?prompt=<uuid>` to save them. The editor also saves settings on submission. Settings apply across versions of that prompt for this runner. Each run retains its own snapshot.
+- `POST /runs` accepts `{"prompt_id":"<uuid>","version":2,"inputs":{"language":"French"},"settings":{"provider":"ollama","model":"qwen3:4b","max_tokens":512,"temperature":0.3}}`. The token limit ranges from 1 to 4096. Omit temperature to use the model default or supply 0 through 1. A successful submission returns HTTP 202 and an `id`.
+- `GET /runs/{id}/stream` sends snapshots as server-sent events. Disconnecting leaves the job running. Use `POST /runs/{id}/cancel` to stop it. A running provider connection closes at a subsequent checkpoint. The last persisted output remains available. Usage and cost can be unknown if the provider never sent final counts.
+- `GET /runs?prompt=<uuid>&offset=0` returns up to 20 runs, newest first. Omit the prompt filter for all accessible runs. `GET /runs/{id}` returns one run. Both require current prompt access and the original runner's identity, including for admins. `DELETE /runs/{id}` removes a finished run.
+- `PUT /runs/keys/{provider}` saves or replaces your personal key from the `X-Provider-Key` header. Use TLS outside local development. The server checks key format and the provider authenticates at execution. `DELETE /runs/keys/{provider}` removes it. Both operations cancel queued runs for that provider and account. Already claimed jobs may finish.
+- Use the same private Fernet key in `EXECUTION_ENCRYPTION_KEY` on the API and execution worker. Keep it separate from PostgreSQL and stable across restarts. Changing it makes stored keys unreadable. Only encrypted key material and a four-character suffix are persisted. A queued run holds an encrypted copy until dispatch or cancellation. Redis receives only the run ID. Never send keys to `POST /runs`. No platform-credit fallback is applied.
+
+[Model rates](src/app/modules/execution/settings.py) are estimates in USD per million tokens. See [OpenAI](https://developers.openai.com/api/docs/pricing), [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [Google Gemini](https://ai.google.dev/gemini-api/docs/pricing), [OpenRouter](https://openrouter.ai/openai/gpt-4.1-mini), [Qwen](https://www.alibabacloud.com/help/en/model-studio/model-pricing), [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) and [Z.ai](https://docs.z.ai/guides/overview/pricing). Estimates use uncached text rates, Singapore pricing for Qwen and peak pricing for DeepSeek. Provider routing, discounts and time of day can change the final charge.
+
+The scheduler and maintenance worker relay queued IDs and purge finished runs after `RUN_RETENTION_DAYS` (default 30, minimum 1). Redelivery cannot reclaim a started run. A five-minute stale heartbeat marks it failed. Only connection establishment failures and explicit rate limits can retry, with at most three attempts total.
+
 ### Administration
 
 The Keycloak admin role is required for all of these endpoints. An admin has the same prompt visibility as a regular user.
@@ -55,7 +70,7 @@ The Keycloak admin role is required for all of these endpoints. An admin has the
 - `GET /admin/analytics` returns event counts by type.
 - `PUT /admin/featured/{id}?enabled=true` features a public prompt. Making it private clears the flag.
 - `PUT /admin/grants/{uuid}?account={subject}&amount=5` adds positive whole credits and records the admin. Reuse the same UUID on retries. Conflicting reuse returns 409. The target is a Keycloak subject from the configured realm.
-- `GET /admin/models` and `PUT /admin/models/{model}?enabled=true` read and update platform model eligibility. Paid provider dispatch remains pending. Local runs are independent of this setting.
+- `GET /admin/models` and `PUT /admin/models/{model}?enabled=true` read and update platform model eligibility. Local and personal-key runs are independent of this setting. Platform funding is pending.
 
 ### Access integration test
 
