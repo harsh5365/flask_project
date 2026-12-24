@@ -1,3 +1,6 @@
+# Keep existing volumes accessible when the checkout directory changes.
+name: ai_demo
+
 x-worker: &worker
   image: ai_demo-web
   pull_policy: never
