@@ -4,17 +4,17 @@ import { Brand } from "./shell-brand";
 import { LogOut } from "lucide-react";
 import { redirect } from "next/navigation";
 import { buildEndSessionUrl } from "openid-client";
-import { client, lookup, origin } from "./auth/session";
+import { client, consume, getSession, origin } from "./auth/session";
 
 async function logout() {
   "use server";
-  await lookup("session", true);
-  await lookup("login", true);
+  await consume("session");
+  await consume("login");
   redirect(buildEndSessionUrl(client, { post_logout_redirect_uri: origin + "/" }).href);
 }
 
 export async function Header({ query }: { query?: string }) {
-  const session = await lookup("session");
+  const session = await getSession();
   if (!session) redirect("/");
   return (
     <header className="top">

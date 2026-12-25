@@ -1,9 +1,9 @@
 import "server-only";
 import { redirect } from "next/navigation";
-import { lookup } from "./auth/session";
+import { getSession } from "./auth/session";
 
 export async function request(path: string, options: RequestInit = {}) {
-  const session = await lookup("session");
+  const session = await getSession();
   if (!session) redirect("/");
   const api = process.env.API_URL || "http://127.0.0.1:8000";
   const headers = new Headers(options.headers);

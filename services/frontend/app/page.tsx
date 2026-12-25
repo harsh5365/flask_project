@@ -2,12 +2,12 @@ import { workspaceRole } from "./request";
 import { redirect } from "next/navigation";
 import { Header } from "./shell";
 import Welcome from "./welcome";
-import { lookup } from "./auth/session";
+import { getSession } from "./auth/session";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  const session = await lookup("session");
+  const session = await getSession();
   const params = await searchParams;
   if (!session) return <Welcome failed={params.login === "failed"} />;
   const role = await workspaceRole();

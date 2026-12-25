@@ -140,13 +140,26 @@ services:
       timeout: 3s
       retries: 20
 
+  sessions:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks: [auth]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
   frontend:
+    networks: [default, auth]
     build: ./services/frontend
     environment:
+      SESSION_REDIS_URL: redis://sessions:6379
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
       API_URL: http://web:8000
     depends_on:
       web:
+        condition: service_healthy
+      sessions:
         condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
@@ -252,6 +265,8 @@ services:
       retries: 5
 
 networks:
+  auth:
+    internal: true
   default:
     driver: bridge
 

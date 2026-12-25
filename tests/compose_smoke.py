@@ -4,6 +4,7 @@ import html
 import json
 import re
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import HTTPCookieProcessor
 from uuid import uuid4
 
 from compose_client import api, browser, grafana, issuer, login, oidc, send, site, token
@@ -11,6 +12,10 @@ from compose_client import api, browser, grafana, issuer, login, oidc, send, sit
 client = browser()
 welcome = send(client, site + "/")
 assert "Log in" in welcome and "theme-toggle" in welcome
+for path in ("/auth/login", "/auth/login?signup=1"):
+    alias = browser()
+    assert send(alias, site + path, headers={"Host": "localhost:3000"}, status=307) == site + path
+    assert not any(handler.cookiejar for handler in alias.handlers if isinstance(handler, HTTPCookieProcessor))
 signup = browser()
 assert 'href="/auth/login?signup=1">Sign up' in send(signup, site + "/")
 signup_url = send(signup, site + "/auth/login?signup=1", status=307)
@@ -56,6 +61,11 @@ assert not any(path.startswith("/tasks") for path in json.loads(send(client, api
 auth_url = send(client, site + "/auth/login", status=307)
 callback = login(client, auth_url, "user")
 assert send(client, callback, status=307) == "/"
+jar = next(handler.cookiejar for handler in client.handlers if isinstance(handler, HTTPCookieProcessor))
+session = next(cookie for cookie in jar if cookie.name == "prompt-session")
+assert session.has_nonstandard_attr("HttpOnly")
+assert re.fullmatch(r"[A-Za-z0-9_-]{43}", session.value)
+assert not any(cookie.name == "prompt-login" for cookie in jar)
 assert send(client, site + "/", status=307) == "/prompts"
 assert send(client, site + "/admin?view=users", status=307) == "/prompts"
 page = send(client, site + "/prompts")
@@ -115,6 +125,8 @@ logout = send(client, site + "/prompts", data=body.encode(), status=303,
                        "Content-Type": "multipart/form-data; boundary=test"})
 assert logout.startswith(oidc + "/logout?")
 assert "Log in" in send(client, site + "/")
+# A copy of the old session cookie must also stop working after logout.
+assert "Log in" in send(browser(), site + "/", headers={"Cookie": f"prompt-session={session.value}"})
 confirmation = send(client, logout)
 confirm_url = html.unescape(re.search(r'<form[^>]*action="([^"]+)"', confirmation)[1])
 if confirm_url.startswith("/realms/"):

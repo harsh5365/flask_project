@@ -34,6 +34,9 @@ def send(client, url, *, data=None, headers=None, method=None, status=200):
     )
     if isinstance(data, dict):
         data = urlencode(data).encode()
+    # Connect over Docker DNS while preserving the browser-facing host.
+    if url.startswith(site + "/"):
+        headers = {"Host": urlsplit(site).netloc, **(headers or {})}
     request = Request(internal, data=data, headers=headers or {}, method=method)
     try:
         response = client.open(request, timeout=10)

@@ -1,10 +1,15 @@
 import type { NextRequest } from "next/server";
 import { redirect } from "next/navigation";
 import * as oidc from "openid-client";
-import { callback, client, save } from "../session";
+import { callback, client, origin, save } from "../session";
 
 export async function GET(request: NextRequest) {
   const signup = request.nextUrl.searchParams.get("signup") === "1";
+  // The browser must set the PKCE cookie on the same host as the callback.
+  if (request.headers.get("host") !== new URL(origin).host) {
+    redirect(new URL(signup ? "/auth/login?signup=1" : "/auth/login", origin).href);
+  }
+
   const pkceCodeVerifier = oidc.randomPKCECodeVerifier();
   const expectedState = oidc.randomState();
   const expectedNonce = oidc.randomNonce();
