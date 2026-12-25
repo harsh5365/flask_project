@@ -28,6 +28,7 @@ class Settings(BaseModel):
         "deepseek",
         "zai",
     ] = "ollama"
+    funding: Literal["personal", "platform"] = "personal"
     model: str = "qwen3:4b"
     max_tokens: int = Field(default=512, ge=1, le=4096)
     temperature: float | None = Field(default=None, ge=0, le=1)
@@ -36,6 +37,8 @@ class Settings(BaseModel):
     def supported(self) -> Self:
         if self.model not in MODELS[self.provider]:
             raise ValueError("Unsupported provider/model pair")
+        if self.funding == "platform" and self.provider not in ("openai", "anthropic"):
+            raise ValueError("Platform funding unavailable for this provider")
         return self
 
     def cost(

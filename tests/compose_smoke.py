@@ -75,7 +75,10 @@ assert "My prompts" in page and "New prompt" in page and "Search your prompts an
 sidebar = re.search(r"<aside.*?</aside>", page, re.S)[0]
 assert sidebar.count("<a ") == 3 and "Run settings" in sidebar and "Explore" not in sidebar and "<input" not in sidebar
 settings = send(client, site + "/prompts?view=settings")
-providers = json.loads(send(client, api + "/runs/settings", headers=user))["models"]
+run_options = json.loads(send(client, api + "/runs/settings", headers=user))
+assert run_options["settings"]["funding"] == "personal"
+assert run_options["balance"] >= 0 and isinstance(run_options["platform_models"], list)
+providers = run_options["models"]
 assert "Personal API keys" in settings and "Max output tokens" not in settings
 assert {"openai", "anthropic", "gemini", "openrouter", "qwen", "deepseek", "zai"} <= providers.keys()
 for provider in providers.keys() - {"ollama"}:
@@ -98,6 +101,9 @@ if public:
     assert link in html.unescape(results) and "Open &amp; run" in results
     detail = send(client, site + link)
     assert detail.index("Provider") < detail.index("Run in background") < detail.index("Template preview")
+    assert "Available credits" in detail
+    if "Run live" in detail:
+        assert "Personal API key" in detail and "Platform credits" in detail
     assert "Save prompt settings" in detail and "Temperature" in detail
     for provider in providers:
         assert f'value="{provider}"' in detail

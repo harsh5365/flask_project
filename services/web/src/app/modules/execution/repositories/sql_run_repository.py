@@ -1,9 +1,16 @@
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
 from sqlalchemy import Engine, text
 
 from app.modules.execution.entities import Run
+from app.modules.execution.repositories.charges import (
+    eligible,
+    exceeds_cap,
+    reserve,
+    settle,
+)
 from app.modules.execution.schemas import Submission
 from app.modules.execution.settings import Settings
 
@@ -14,11 +21,21 @@ SAVE_SETTINGS = text("""
 FIELDS = """
     r.id, r.prompt_id, r.version, r.inputs, r.settings, r.status,
     r.created_at, r.started_at, r.finished_at, r.output, r.input_tokens,
-    r.output_tokens, r.estimated_usd::float, r.error,
+    r.output_tokens, r.estimated_usd::float, r.error, r.cancel_requested,
     (extract(epoch FROM (r.finished_at - r.started_at))*1000)::bigint AS duration_ms
 """
+READ_FIELDS = (
+    FIELDS
+    + """
+    , (c.reserved_usd*c.credits_per_usd)::float AS reserved_credits
+    , (c.charged_usd*c.credits_per_usd)::float AS charged_credits
+    , ((c.reserved_usd-c.charged_usd)*c.credits_per_usd)::float AS refunded_credits
+"""
+)
+BALANCE = text("SELECT amount FROM credits.balance WHERE account_id=:actor")
 VISIBLE = """
     FROM execution.run r JOIN prompts.prompt p ON p.id=r.prompt_id
+    LEFT JOIN credits.run_charge c ON c.run_id=r.id AND c.account_id=r.actor
     WHERE r.actor=:actor AND (p.public OR p.owner_id=:actor)
 """
 
@@ -28,8 +45,39 @@ def unpack(row: dict) -> Run:
 
 
 class SQLRunRepository:
-    def __init__(self, engine: Engine):
+    def __init__(self, engine: Engine, rate: int = 0, cap: int = 0):
+        self.rate = rate
+        self.cap = cap
         self.engine = engine
+
+    def funding(self, actor: str) -> tuple[Decimal, list[str]]:
+        with self.engine.connect() as db:
+            balance = db.scalar(BALANCE, {"actor": actor}) or Decimal(0)
+            models = (
+                list(
+                    db.scalars(
+                        text("SELECT model FROM credits.platform_model WHERE enabled")
+                    )
+                )
+                if self.rate > 0 and self.cap > 0
+                else []
+            )
+            return balance, models
+
+    def quote(
+        self, actor: str, model: str, estimate: Decimal
+    ) -> tuple[Decimal, Decimal, str | None]:
+        with self.engine.connect() as db:
+            if self.rate <= 0 or self.cap <= 0 or not eligible(db, model):
+                raise ValueError("Platform funding unavailable for this model.")
+            balance = db.scalar(BALANCE, {"actor": actor}) or Decimal(0)
+            amount = estimate * self.rate
+            error = None
+            if exceeds_cap(db, estimate, self.cap):
+                error = "Platform spending cap reached."
+            elif amount > balance:
+                error = "Insufficient platform credits."
+            return balance, amount, error
 
     def keys(self, actor: str) -> dict[str, str]:
         with self.engine.connect() as db:
@@ -67,12 +115,14 @@ class SQLRunRepository:
                 text("""
                 UPDATE execution.run SET status='cancelled', credential=NULL, finished_at=now(),
                     error='Personal key changed before dispatch.'
-                WHERE actor=:actor AND settings->>'provider'=:provider AND status='queued'
+                WHERE actor=:actor AND settings->>'provider'=:provider AND status='queued' AND credential IS NOT NULL
             """),
                 params,
             )
 
-    def enqueue(self, actor: str, request: Submission) -> UUID | None:
+    def enqueue(
+        self, actor: str, request: Submission, estimate: Decimal | None = None
+    ) -> UUID | None:
         key = uuid4()
         params = {
             "actor": actor,
@@ -84,7 +134,16 @@ class SQLRunRepository:
             "credential": None,
         }
         with self.engine.begin() as db:
-            if request.settings.provider != "ollama":
+            if request.settings.funding == "platform":
+                if (
+                    not estimate
+                    or self.rate <= 0
+                    or self.cap <= 0
+                    or not eligible(db, request.settings.model)
+                ):
+                    raise ValueError("Platform funding unavailable for this model.")
+                reserve(db, key, actor, estimate, self.rate, self.cap)
+            elif request.settings.provider != "ollama":
                 # Serialize enqueue with replacement/removal until the job is committed.
                 params["credential"] = db.scalar(
                     text("""
@@ -130,7 +189,7 @@ class SQLRunRepository:
         with self.engine.connect() as db:
             rows = db.execute(
                 text(f"""
-                SELECT {FIELDS} {VISIBLE}
+                SELECT {READ_FIELDS} {VISIBLE}
                 AND (CAST(:prompt AS uuid) IS NULL OR r.prompt_id=:prompt)
                 ORDER BY r.created_at DESC, r.id DESC LIMIT 20 OFFSET :offset
             """),
@@ -142,7 +201,7 @@ class SQLRunRepository:
         with self.engine.connect() as db:
             row = (
                 db.execute(
-                    text(f"SELECT {FIELDS} {VISIBLE} AND r.id=:id"),
+                    text(f"SELECT {READ_FIELDS} {VISIBLE} AND r.id=:id"),
                     {"actor": actor, "id": key},
                 )
                 .mappings()
@@ -164,15 +223,18 @@ class SQLRunRepository:
 
     def cancel(self, actor: str, key: UUID) -> bool:
         with self.engine.begin() as db:
-            return bool(
-                db.execute(
-                    text("""
-                UPDATE execution.run SET status='cancelled', finished_at=now(), credential=NULL
-                WHERE id=:id AND actor=:actor AND finished_at IS NULL
+            status = db.scalar(
+                text("""
+                UPDATE execution.run SET cancel_requested=true, credential=NULL,
+                    status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END,
+                    finished_at=CASE WHEN status='queued' THEN now() END
+                WHERE id=:id AND actor=:actor AND finished_at IS NULL RETURNING status
             """),
-                    {"actor": actor, "id": key},
-                ).rowcount
+                {"actor": actor, "id": key},
             )
+            if status == "cancelled":
+                settle(db, key, None)
+            return status is not None
 
     def claim(self, key: UUID) -> tuple[str, Run, bytes | None] | None:
         with self.engine.begin() as db:
@@ -191,43 +253,70 @@ class SQLRunRepository:
                 return None
             data = dict(row)
             credential = data.pop("credential")
-            return data.pop("actor"), unpack(data), credential
+            actor = data.pop("actor")
+            run = unpack(data)
+            if run.settings.funding == "platform" and not eligible(
+                db, run.settings.model
+            ):
+                db.execute(
+                    text(
+                        "UPDATE execution.run SET status='failed', finished_at=now(), error='Model disabled.' WHERE id=:id"
+                    ),
+                    {"id": key},
+                )
+                settle(db, key, None)
+                return None
+            return actor, run, credential
 
     def save(self, run: Run) -> bool:
         with self.engine.begin() as db:
-            return bool(
-                db.execute(
-                    text("""
-                UPDATE execution.run SET output=:output, status=:status, error=:error,
+            cost = (
+                run.settings.cost(
+                    run.input_tokens or 0, run.output_tokens or 0, run.started_at
+                )
+                if run.input_tokens is not None
+                or run.output_tokens is not None
+                or run.settings.provider == "ollama"
+                else None
+            )
+            row = db.execute(
+                text("""
+                UPDATE execution.run SET output=:output,
+                    status=CASE WHEN cancel_requested THEN 'cancelled' ELSE :status END,
+                    error=CASE WHEN NOT cancel_requested THEN :error END,
                     input_tokens=:inputs, output_tokens=:outputs, estimated_usd=:cost,
                     heartbeat=now(), credential=NULL,
-                    finished_at=CASE WHEN :status='running' THEN NULL ELSE now() END
-                WHERE id=:id AND status='running'
+                    finished_at=CASE WHEN :status!='running' OR cancel_requested THEN now() END
+                WHERE id=:id AND status='running' RETURNING status,estimated_usd
             """),
-                    {
-                        "id": run.id,
-                        "status": run.status,
-                        "output": run.output,
-                        "error": run.error,
-                        "inputs": run.input_tokens,
-                        "outputs": run.output_tokens,
-                        "cost": run.settings.cost(
-                            run.input_tokens, run.output_tokens, run.started_at
-                        ),
-                    },
-                ).rowcount
-            )
+                {
+                    "id": run.id,
+                    "status": run.status,
+                    "output": run.output,
+                    "error": run.error,
+                    "inputs": run.input_tokens,
+                    "outputs": run.output_tokens,
+                    "cost": cost,
+                },
+            ).first()
+            if not row:
+                return False
+            if row.status != "running" and run.settings.funding == "platform":
+                settle(db, run.id, row.estimated_usd)
+            return row.status != "cancelled"
 
     def pending(self, retention_days: int) -> list[UUID]:
         with self.engine.begin() as db:
             # A stale claim may already have reached a billable provider.
-            db.execute(
+            stale = db.execute(
                 text("""
-                UPDATE execution.run SET status='failed', finished_at=now(), credential=NULL,
+                UPDATE execution.run SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END, finished_at=now(), credential=NULL,
                     error='Worker interrupted. Submission may have reached the provider.'
-                WHERE status='running' AND heartbeat < now()-interval '5 minutes'
+                WHERE status='running' AND heartbeat < now()-interval '5 minutes' RETURNING id, estimated_usd
             """)
             )
+            for key, cost in stale:
+                settle(db, key, cost)
             db.execute(
                 text("""
                 DELETE FROM execution.run

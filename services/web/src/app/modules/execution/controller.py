@@ -31,6 +31,7 @@ def preferences(user: User, runs: Execution, prompt: UUID | None = None) -> dict
     if settings is None:
         raise HTTPException(404, "Prompt unavailable")
     return {
+        **runs.funding(user.subject),
         "settings": settings,
         "models": {name: list(models) for name, models in MODELS.items()},
         "keys": runs.keys(user.subject),
@@ -42,7 +43,11 @@ def preferences(user: User, runs: Execution, prompt: UUID | None = None) -> dict
 def save_preferences(
     prompt: UUID, settings: Settings, user: User, runs: Execution
 ) -> None:
-    if not runs.save_preferences(user.subject, prompt, settings):
+    try:
+        saved = runs.save_preferences(user.subject, prompt, settings)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not saved:
         raise HTTPException(404, "Prompt unavailable")
 
 
@@ -62,6 +67,17 @@ def remove_key(provider: str, user: User, runs: Execution) -> None:
         runs.change_key(user.subject, provider, None)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/estimate")
+def estimate(body: Submission, user: User, runs: Execution) -> dict:
+    try:
+        result = runs.estimate(user.subject, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if result is None:
+        raise HTTPException(404, "Prompt unavailable")
+    return result
 
 
 @router.post("", status_code=202)

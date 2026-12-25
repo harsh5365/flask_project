@@ -16,7 +16,7 @@ export function RunFields({ settings, models, configure }: Pick<Options, "settin
       <label>Provider
         <select value={settings.provider} onChange={e => {
           const provider = e.target.value;
-          configure({ ...settings, provider, model: models[provider][0] });
+          configure({ ...settings, provider, funding: provider === "ollama" ? "personal" : settings.funding, model: models[provider][0] });
         }}>
           {Object.keys(models).map(name => <option key={name} value={name}>{providerNames[name]}</option>)}
         </select>

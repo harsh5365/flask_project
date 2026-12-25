@@ -1,5 +1,6 @@
 export type Settings = {
   provider: string;
+  funding: "personal" | "platform";
   model: string;
   max_tokens: number;
   temperature: number | null;
@@ -8,6 +9,8 @@ export type Settings = {
 export type Options = {
   keys: Record<string, string>;
   key_storage: boolean;
+  balance: number;
+  platform_models: string[];
   settings: Settings;
   models: Record<string, string[]>;
 };
@@ -19,6 +22,10 @@ export type Run = {
   inputs: Record<string, string>;
   settings: Settings;
   status: "queued" | "running" | "cancelled" | "completed" | "failed";
+  cancel_requested: boolean;
+  reserved_credits: number | null;
+  charged_credits: number | null;
+  refunded_credits: number | null;
   output: string;
   error: string | null;
   created_at: string;
@@ -28,4 +35,11 @@ export type Run = {
   input_tokens: number | null;
   output_tokens: number | null;
   estimated_usd: number | null;
+};
+
+export type Estimate = {
+  usd?: number;
+  credits?: number;
+  balance?: number;
+  error?: string | null;
 };

@@ -55,6 +55,12 @@ def payload(
     return "https://api.anthropic.com/v1/messages", headers, body
 
 
+def token_count(value: int) -> int:
+    if type(value) is not int or not 0 <= value <= 2**31 - 1:
+        raise ProviderError("Invalid provider usage.")
+    return value
+
+
 def parse(run: Run, response: httpx.Response) -> Iterator[str]:
     provider = run.settings.provider
     for line in response.iter_lines():
@@ -78,20 +84,27 @@ def parse(run: Run, response: httpx.Response) -> Iterator[str]:
                 return
         elif provider in CHAT_ENDPOINTS:
             if usage := event.get("usage"):
-                run.input_tokens = usage["prompt_tokens"]
-                run.output_tokens = usage["completion_tokens"]
+                run.input_tokens = token_count(usage["prompt_tokens"])
+                run.output_tokens = token_count(usage["completion_tokens"])
             for choice in event["choices"]:
                 if choice.get("finish_reason") == "error":
                     raise ProviderError("Provider stopped generation.")
                 yield (choice.get("delta") or {}).get("content") or ""
+            if usage:
+                yield ""
         else:
             kind = event["type"]
             if kind == "message_start":
-                run.input_tokens = event["message"]["usage"]["input_tokens"]
+                usage = event["message"]["usage"]
+                run.input_tokens = token_count(usage["input_tokens"])
+                if "output_tokens" in usage:
+                    run.output_tokens = token_count(usage["output_tokens"])
+                yield ""
             elif kind == "content_block_delta":
                 yield event["delta"].get("text", "")
             elif kind == "message_delta":
-                run.output_tokens = event["usage"]["output_tokens"]
+                run.output_tokens = token_count(event["usage"]["output_tokens"])
+                yield ""
             elif kind == "message_stop":
                 return
     raise ProviderError("Stream interrupted. Submission was not retried.")

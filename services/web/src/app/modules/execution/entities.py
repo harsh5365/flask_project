@@ -22,3 +22,7 @@ class Run:
     estimated_usd: float | None
     error: str | None
     duration_ms: int | None
+    cancel_requested: bool = False
+    reserved_credits: float | None = None
+    charged_credits: float | None = None
+    refunded_credits: float | None = None

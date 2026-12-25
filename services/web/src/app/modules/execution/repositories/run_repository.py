@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
@@ -7,7 +8,13 @@ from app.modules.execution.settings import Settings
 
 
 class RunRepository(Protocol):
-    def enqueue(self, actor: str, request: Submission) -> UUID | None: ...
+    def funding(self, actor: str) -> tuple[Decimal, list[str]]: ...
+    def quote(
+        self, actor: str, model: str, estimate: Decimal
+    ) -> tuple[Decimal, Decimal, str | None]: ...
+    def enqueue(
+        self, actor: str, request: Submission, estimate: Decimal | None = None
+    ) -> UUID | None: ...
     def save_preferences(
         self, actor: str, prompt: UUID, settings: Settings
     ) -> None: ...

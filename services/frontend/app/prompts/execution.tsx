@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Funding, RunCost, credits, useEstimate } from "./run-funding";
 import { Play } from "lucide-react";
 import { changeRun, history, savePreferences, submitRun } from "./run-actions";
 import { RunFields, valid, providerNames } from "./run-fields";
-import type { Run, Options } from "./run-types";
+import type { Run, Options, Settings } from "./run-types";
 import type { Prompt } from "./types";
 
 type Props = { prompt: Prompt; values: Record<string, string>; dirty: boolean; options: Options };
@@ -15,11 +17,42 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
   const [run, display] = useState<Run | null>(null);
   const [rows, list] = useState<Run[]>([]);
   const [offset, page] = useState(0);
+  const [backgroundId, setBackgroundId] = useState("");
   const [notice, notify] = useState("");
   const [pending, start] = useTransition();
   const paid = settings.provider !== "ollama";
   const key = options.keys[settings.provider];
-  const unavailable = paid && (!options.key_storage || !key);
+  const router = useRouter();
+  const [revision, recheck] = useState(0);
+  const platform = settings.funding === "platform";
+  const eligible = options.platform_models.includes(settings.model);
+  const unavailable = paid && (platform ? !eligible : !options.key_storage || !key);
+  const estimating = paid && !dirty && valid(settings) && (!platform || eligible);
+  const quote = useEstimate(prompt.id, prompt.version, values, settings, estimating, revision);
+  const stopping = run?.cancel_requested && !run.finished_at;
+  const latest = rows.find(item => item.id === backgroundId);
+  const hasBackground = rows.some(item => !item.finished_at && item.id !== live);
+
+  function update(next: Settings) {
+    configure(next);
+    notify("");
+    recheck(v => v + 1);
+  }
+
+  useEffect(() => {
+    if (!hasBackground) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const current = await history(prompt.id, offset);
+      if (!active) return;
+      if (rows.some(row => !row.finished_at && current.find(item => item.id === row.id)?.finished_at)) {
+        recheck(v => v + 1);
+        router.refresh();
+      }
+      list(current);
+    }, 3000);
+    return () => { active = false; clearTimeout(timer); };
+  }, [hasBackground, rows, offset, prompt.id, router]);
 
   useEffect(() => {
     if (!live) return;
@@ -31,6 +64,8 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
       if (item.finished_at) {
         source.close();
         watch("");
+        recheck(v => v + 1);
+        router.refresh();
       }
     };
     source.onerror = () => {
@@ -40,7 +75,7 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
       notify("Live updates stopped. Check run history.");
     };
     return () => source.close();
-  }, [live]);
+  }, [live, router]);
 
   async function refresh(next: number) {
     list(await history(prompt.id, next));
@@ -51,10 +86,11 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
     start(async () => {
       notify("");
       const result = await submitRun(prompt.id, prompt.version, values, settings);
+      recheck(v => v + 1);
       if (!result.id) return notify(result.error ?? "Unable to queue run.");
       display(null);
       watch(background ? "" : result.id);
-      if (background) notify("Queued. Check private run history for progress.");
+      setBackgroundId(background ? result.id : "");
       await refresh(0);
     });
   }
@@ -63,55 +99,62 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
     start(async () => {
       const ok = await changeRun(id, action);
       notify(ok ? "" : "Run changed or unavailable.");
+      if (ok && action === "cancel") recheck(v => v + 1);
       if (action === "delete" && run?.id === id) display(null);
       await refresh(offset);
     });
   }
 
-  const disabled = pending || dirty || !!live || unavailable || !valid(settings);
+  const disabled = pending || dirty || !!live || unavailable || !valid(settings) || (paid && (!quote || !!quote.error));
 
   return <>
-    <RunFields settings={settings} models={options.models} configure={next => {
-      configure(next);
-      notify("");
-    }} />
-    <button className="secondary" disabled={pending || !valid(settings)} onClick={() => start(async () => {
+    <RunFields settings={settings} models={options.models} configure={update} />
+    {paid && <Funding settings={settings} eligible={eligible} balance={options.balance}
+      quote={quote} estimating={estimating} choose={funding => update({ ...settings, funding })}
+      retry={() => recheck(v => v + 1)} />}
+    <button className="secondary" disabled={pending || !valid(settings) || (platform && !eligible)} onClick={() => start(async () => {
       const saved = await savePreferences(prompt.id, settings);
       notify(saved ? "Settings saved for this prompt." : "Unable to save prompt settings.");
     })}>Save prompt settings</button>
     {!valid(settings) && <small role="alert">Choose 1–4096 whole tokens and a temperature between 0 and 1.</small>}
     {dirty && <small>Save edits before running or forking.</small>}
-    {unavailable ? <small>
+    {platform ? <small>{eligible ? `This sends the saved version and inputs to ${providerNames[settings.provider]} using platform credits.` :
+      "Choose a personal key or an eligible model to continue."}</small> : unavailable ? <small>
       <a href={`/prompts?view=settings#${settings.provider}`}>Manage {providerNames[settings.provider]} in Run settings</a>
       {options.key_storage ? " to add your API key." : " to check key storage."}
     </small> : <small>{paid ?
       `This sends the version and inputs to ${providerNames[settings.provider]} using your key ${key}. Provider charges may apply.` :
-      "Local Qwen uses the preview values. No credits are spent."}</small>}
+      `Local Qwen uses the preview values. No credits are spent. Available credits · ${credits(options.balance)}`}</small>}
     <div className="version-actions">
       <button className="primary" disabled={disabled} onClick={() => launch(false)}>
         <Play /> {paid ? "Run live" : "Run locally"}
       </button>
       <button className="secondary" disabled={disabled} onClick={() => launch(true)}>Run in background</button>
     </div>
+    {latest && <small role="status">Background run · {latest.cancel_requested && !latest.finished_at ?
+      "Stopping…" : latest.status}. See private run history for details.</small>}
     {notice && <small role="status">{notice}</small>}
-    {live && <button className="secondary" disabled={pending} onClick={() => change(live, "cancel")}>Stop run</button>}
-    {run && <div aria-live="polite"><strong>Version {run.version} · {run.status}</strong>
+    {live && <button className="secondary" disabled={pending || stopping} onClick={() => change(live, "cancel")}>{stopping ? "Stopping…" : "Stop run"}</button>}
+    {run && <div aria-live="polite"><strong>Version {run.version} · {stopping ? "Stopping…" : run.status}</strong>
+      {stopping && <p>Waiting for the worker to save partial output and usage.</p>}
+      <RunCost run={run} />
       {run.error && <p>{run.error}</p>}{run.output && <pre>{run.output}</pre>}</div>}
     <details onToggle={e => { if (e.currentTarget.open) start(() => refresh(0)); }}>
       <summary>Private run history</summary>
       <button className="secondary" disabled={pending} onClick={() => start(() => refresh(0))}>Refresh</button>
       {!pending && !rows.length && <p>No runs on this page.</p>}
       {rows.map(item => <details key={item.id}>
-        <summary>v{item.version} · {item.status} · {new Date(item.created_at).toLocaleString()}</summary>
+        <summary>v{item.version} · {item.cancel_requested && !item.finished_at ? "Stopping…" : item.status} · {new Date(item.created_at).toLocaleString()}</summary>
         <p>{item.settings.provider} · {item.settings.model} · limit {item.settings.max_tokens} · temperature {item.settings.temperature ?? "default"}</p>
+        <RunCost run={item} />
         <pre>{JSON.stringify(item.inputs, null, 2)}</pre>
         {item.output && <pre>{item.output}</pre>}
         {item.error && <p>{item.error}</p>}
         <p>{item.input_tokens ?? "?"} in / {item.output_tokens ?? "?"} out · {item.duration_ms ?? "?"} ms · {item.estimated_usd == null ? "Cost unknown" : "~$" + item.estimated_usd}</p>
         <div className="version-actions">
           {!item.finished_at && <button className="secondary" onClick={() => { display(null); watch(item.id); }}>Watch</button>}
-          <button className="secondary" disabled={pending} onClick={() => change(item.id, item.finished_at ? "delete" : "cancel")}>
-            {item.finished_at ? "Delete" : "Cancel"}
+          <button className="secondary" disabled={pending || (item.cancel_requested && !item.finished_at)} onClick={() => change(item.id, item.finished_at ? "delete" : "cancel")}>
+            {item.finished_at ? "Delete" : item.cancel_requested ? "Stopping…" : "Cancel"}
           </button>
         </div>
       </details>)}

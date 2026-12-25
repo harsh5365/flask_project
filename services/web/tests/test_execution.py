@@ -1,7 +1,10 @@
 import json
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from decimal import Decimal
+from threading import Barrier
 from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
 
@@ -14,6 +17,7 @@ from app.app import create_app
 from app.database import create_database
 from app.modules.access import require_user
 from app.modules.access.entities import Account
+from app.modules.execution.repositories.charges import reserve
 from app.modules.execution.repositories.http_provider import HTTPProvider
 from app.modules.execution.repositories.sql_run_repository import SQLRunRepository
 from app.modules.execution.services.run_service import RunService
@@ -342,3 +346,234 @@ class ExecutionTests(unittest.TestCase):
                     (result["status"], result["output"], result["output_tokens"]),
                     ("completed", "Hi", 3),
                 )
+
+    def platform(self, balance: int = 1000) -> None:
+        self.runs.rate = 1000000
+        self.runs.cap = 1
+        self.service.platform_keys = {"openai": "test-platform-key"}
+        self.request["settings"]["funding"] = "platform"
+        self.db.execute(
+            text("INSERT INTO credits.balance VALUES (:actor,:balance)"),
+            {"actor": self.actor.subject, "balance": balance},
+        )
+        self.db.execute(
+            text("""
+            INSERT INTO credits.platform_model VALUES ('gpt-4.1-mini',true)
+            ON CONFLICT (model) DO UPDATE SET enabled=true
+        """)
+        )
+
+    def balance(self) -> Decimal:
+        return self.db.scalar(
+            text("SELECT amount FROM credits.balance WHERE account_id=:actor"),
+            {"actor": self.actor.subject},
+        )
+
+    def funded_run(self) -> UUID:
+        return UUID(
+            self.client.post("/runs", json=self.request).raise_for_status().json()["id"]
+        )
+
+    def test_platform_reservation_and_queued_refund(self) -> None:
+        self.request["settings"]["funding"] = "platform"
+        self.assertEqual(self.client.post("/runs", json=self.request).status_code, 422)
+        self.platform()
+        key = self.funded_run()
+        self.assertLess(self.balance(), 1000)
+        self.assertIn(
+            "Insufficient",
+            self.client.post("/runs", json=self.request).json()["detail"],
+        )
+        self.service.change_key(self.actor.subject, "openai", "new-personal-key")
+        self.assertEqual(self.service.get(self.actor.subject, key).status, "queued")
+        self.assertTrue(self.service.cancel(self.actor.subject, key))
+        self.assertFalse(self.service.cancel(self.actor.subject, key))
+        self.service.process(key)
+        self.assertEqual(self.balance(), 1000)
+        self.send.assert_not_called()
+
+    def test_platform_timeout_after_usage_settles_once(self) -> None:
+        self.platform()
+        key = self.funded_run()
+
+        def chunks():
+            yield b'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}\n\n'
+            raise httpx.ReadTimeout("ambiguous")
+
+        self.send.return_value = httpx.Response(200, content=chunks())
+        self.service.process(key)
+        self.service.process(key)
+        self.assertEqual(
+            self.send.call_args.args[0].headers["Authorization"],
+            "Bearer test-platform-key",
+        )
+        self.send.assert_called_once()
+        self.assertEqual(self.service.get(self.actor.subject, key).status, "failed")
+        self.assertEqual(self.balance(), 988)
+        self.assertTrue(self.service.delete(self.actor.subject, key))
+        self.assertEqual(
+            self.db.scalar(
+                text(
+                    "SELECT charged_usd*credits_per_usd FROM credits.run_charge WHERE run_id=:id"
+                ),
+                {"id": key},
+            ),
+            12,
+        )
+
+    def test_active_cancel_includes_unsaved_output_and_usage(self) -> None:
+        self.platform()
+        key = self.funded_run()
+
+        def chunks(run, *args):
+            yield "first"
+            yield " second"
+            self.service.cancel(self.actor.subject, key)
+            run.input_tokens, run.output_tokens = 10, 5
+            yield ""
+            self.fail("cancelled stream continued")
+
+        self.service.provider.stream = chunks
+        self.service.process(key)
+        result = self.service.get(self.actor.subject, key)
+        self.assertEqual(
+            (result.status, result.output, result.output_tokens),
+            ("cancelled", "first second", 5),
+        )
+        self.assertEqual(self.balance(), 988)
+
+    def test_stale_platform_claim_and_missing_usage(self) -> None:
+        self.platform()
+        key = self.funded_run()
+        self.send.side_effect = httpx.ReadTimeout("ambiguous")
+        self.service.process(key)
+        self.service.process(key)
+        self.assertEqual(self.balance(), 1000)
+        lost = self.funded_run()
+        _, run, _ = self.runs.claim(lost)
+        run.input_tokens = 10
+        self.runs.save(run)
+        self.db.execute(
+            text(
+                "UPDATE execution.run SET heartbeat=now()-interval '10 minutes' WHERE id=:id"
+            ),
+            {"id": lost},
+        )
+        self.runs.pending(30)
+        self.runs.pending(30)
+        self.service.process(lost)
+        self.send.assert_called_once()
+        self.assertEqual(self.balance(), 996)
+
+    def test_platform_model_revoked_before_dispatch(self) -> None:
+        self.platform()
+        key = self.funded_run()
+        self.db.execute(
+            text(
+                "UPDATE credits.platform_model SET enabled=false WHERE model='gpt-4.1-mini'"
+            )
+        )
+        self.service.process(key)
+        self.assertEqual(self.balance(), 1000)
+        self.send.assert_not_called()
+        self.assertEqual(self.client.post("/runs", json=self.request).status_code, 422)
+
+    def test_successful_platform_and_invalid_personal_key(self) -> None:
+        self.platform()
+        key = self.funded_run()
+        self.send.return_value = httpx.Response(
+            200,
+            text=(
+                'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}\n\n'
+                "data: [DONE]\n\n"
+            ),
+        )
+        self.service.process(key)
+        self.assertEqual(self.service.get(self.actor.subject, key).status, "completed")
+        self.assertEqual(self.balance(), 988)
+        self.request["settings"]["funding"] = "personal"
+        self.send.return_value = httpx.Response(401)
+        self.service.process(self.queue())
+        self.assertEqual(self.send.call_count, 2)
+        self.assertEqual(self.balance(), 988)
+
+    def test_competing_reservations(self) -> None:
+        engine = self.db.engine
+        actor = self.actor.subject
+        barrier = Barrier(2)
+
+        def compete(cap: int) -> str:
+            with engine.begin() as db:
+                barrier.wait(timeout=5)
+                try:
+                    reserve(db, uuid4(), actor, Decimal("0.6"), 10, cap)
+                except ValueError as exc:
+                    return str(exc)
+                return "reserved"
+
+        # Separate committed transactions are required to exercise the locks.
+        for balance, cap, reason in [
+            (10, 100, "Insufficient platform credits."),
+            (100, 1, "Platform spending cap reached."),
+        ]:
+            with engine.begin() as db:
+                db.execute(
+                    text("INSERT INTO credits.balance VALUES (:actor,:balance)"),
+                    {"actor": actor, "balance": balance},
+                )
+            try:
+                with ThreadPoolExecutor(max_workers=2) as workers:
+                    self.assertCountEqual(
+                        list(workers.map(compete, [cap, cap])), ["reserved", reason]
+                    )
+            finally:
+                with engine.begin() as db:
+                    db.execute(
+                        text("DELETE FROM credits.run_charge WHERE account_id=:actor"),
+                        {"actor": actor},
+                    )
+                    db.execute(
+                        text("DELETE FROM credits.balance WHERE account_id=:actor"),
+                        {"actor": actor},
+                    )
+
+    def test_funding_preview_and_private_history(self) -> None:
+        settings = self.client.get("/runs/settings").json()
+        self.assertEqual(settings["platform_models"], [])
+        self.assertEqual(settings["balance"], 0)
+        self.assertGreater(
+            self.client.post("/runs/estimate", json=self.request).json()["usd"], 0
+        )
+        self.platform()
+        settings = self.client.get("/runs/settings").json()
+        self.assertEqual(settings["platform_models"], ["gpt-4.1-mini"])
+        self.assertEqual(settings["balance"], 1000)
+        preview = self.client.post("/runs/estimate", json=self.request).json()
+        self.assertIsNone(preview["error"])
+        self.runs.cap = Decimal("0.0001")
+        limited = self.client.post("/runs/estimate", json=self.request).json()
+        self.assertEqual(limited["error"], "Platform spending cap reached.")
+        self.runs.cap = 1
+        self.assertEqual(self.client.get("/runs").json(), [])
+        self.assertEqual(self.balance(), 1000)
+        key = self.funded_run()
+        self.assertEqual(
+            self.client.post("/runs/estimate", json=self.request).json()["error"],
+            "Insufficient platform credits.",
+        )
+        self.runs.claim(key)
+        self.client.post(f"/runs/{key}/cancel").raise_for_status()
+        active = self.client.get(f"/runs/{key}").json()
+        self.assertTrue(active["cancel_requested"])
+        self.assertEqual(active["reserved_credits"], preview["credits"])
+        self.assertIsNone(active["charged_credits"])
+        run = self.service.get(self.actor.subject, key)
+        run.input_tokens, run.output_tokens = 10, 5
+        self.runs.save(run)
+        final = self.client.get("/runs").json()[0]
+        self.assertEqual(final["charged_credits"], 12)
+        self.assertAlmostEqual(final["refunded_credits"], preview["credits"] - 12)
+        self.assertEqual(self.client.get("/runs/settings").json()["balance"], 988)
+        self.actor = Account("issuer", self.owner, True)
+        self.assertEqual(self.client.get("/runs/settings").json()["balance"], 0)
+        self.assertEqual(self.client.get("/runs").json(), [])
