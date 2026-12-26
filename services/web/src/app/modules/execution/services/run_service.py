@@ -10,7 +10,7 @@ from app.modules.execution.errors import ProviderError
 from app.modules.execution.repositories.provider import Provider
 from app.modules.execution.repositories.run_repository import RunRepository
 from app.modules.execution.schemas import Submission
-from app.modules.execution.settings import MODELS, Settings
+from app.modules.execution.settings import MODELS, THINKING_PROVIDERS, Settings
 from app.modules.prompts import LibraryService
 
 
@@ -32,6 +32,7 @@ class RunService:
     def model_options(self) -> dict:
         catalog = self.runs.catalog()
         return {
+            "thinking_providers": list(THINKING_PROVIDERS),
             "models": {
                 name: catalog[name]["models"] if name in catalog else list(defaults)
                 for name, defaults in MODELS.items()
@@ -205,6 +206,10 @@ class RunService:
                         if not self.runs.save(run):
                             return
                         last = monotonic()
+            # Some Ollama templates emit only the closing marker, even across chunks.
+            if (run.settings.provider == "ollama" and "</think>" in run.output
+                    and "<think>" not in run.output):
+                run.output = "<think>" + run.output
             run.status = "completed"
         except InvalidToken:
             run.status, run.error = "failed", "Personal key unavailable."

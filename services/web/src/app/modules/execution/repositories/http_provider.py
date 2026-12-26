@@ -31,7 +31,7 @@ def payload(
     }
     options = {} if config.temperature is None else {"temperature": config.temperature}
     if config.provider == "ollama":
-        body.update(think=False, options=dict(num_predict=config.max_tokens, **options))
+        body.update(think=config.thinking, options=dict(num_predict=config.max_tokens, **options))
         return os.getenv("OLLAMA_URL", "http://ollama:11434") + "/api/chat", {}, body
     body.update(options)
     if config.provider in CHAT_ENDPOINTS:
@@ -40,9 +40,9 @@ def payload(
         if config.provider in {"openai", "qwen", "gemini"}:
             body["stream_options"] = {"include_usage": True}
         if config.provider == "qwen":
-            body["enable_thinking"] = False
+            body["enable_thinking"] = config.thinking
         if config.provider in {"deepseek", "zai"}:
-            body["thinking"] = {"type": "disabled"}
+            body["thinking"] = {"type": "enabled" if config.thinking else "disabled"}
         return (
             CHAT_ENDPOINTS[config.provider],
             {"Authorization": f"Bearer {secret}"},
@@ -62,6 +62,24 @@ def token_count(value: int) -> int:
 
 
 def parse(run: Run, response: httpx.Response) -> Iterator[str]:
+    # Frame provider-reported thinking in the same stream used for live and saved output.
+    in_thinking = False
+
+    def fragments(thinking: str | None, content: str | None) -> Iterator[str]:
+        nonlocal in_thinking
+        if thinking:
+            if not in_thinking:
+                yield "<think>"
+                in_thinking = True
+            yield thinking
+        if content:
+            if in_thinking:
+                yield "</think>"
+                in_thinking = False
+            yield content
+        elif not thinking:
+            yield ""
+
     provider = run.settings.provider
     for line in response.iter_lines():
         if not line:
@@ -71,7 +89,7 @@ def parse(run: Run, response: httpx.Response) -> Iterator[str]:
                 continue
             line = line[5:].strip()
             if line == "[DONE]" and provider in CHAT_ENDPOINTS:
-                return
+                break
         event = json.loads(line)
         if "error" in event:
             raise ProviderError("Provider stopped generation.")
@@ -79,9 +97,10 @@ def parse(run: Run, response: httpx.Response) -> Iterator[str]:
             if event.get("done"):
                 run.input_tokens = event.get("prompt_eval_count")
                 run.output_tokens = event.get("eval_count")
-            yield event["message"]["content"]
+            message = event["message"]
+            yield from fragments(message.get("thinking"), message.get("content"))
             if event.get("done"):
-                return
+                break
         elif provider in CHAT_ENDPOINTS:
             if usage := event.get("usage"):
                 run.input_tokens = token_count(usage["prompt_tokens"])
@@ -89,7 +108,8 @@ def parse(run: Run, response: httpx.Response) -> Iterator[str]:
             for choice in event["choices"]:
                 if choice.get("finish_reason") == "error":
                     raise ProviderError("Provider stopped generation.")
-                yield (choice.get("delta") or {}).get("content") or ""
+                delta = choice.get("delta") or {}
+                yield from fragments(delta.get("reasoning_content"), delta.get("content"))
             if usage:
                 yield ""
         else:
@@ -107,7 +127,10 @@ def parse(run: Run, response: httpx.Response) -> Iterator[str]:
                 yield ""
             elif kind == "message_stop":
                 return
-    raise ProviderError("Stream interrupted. Submission was not retried.")
+    else:
+        raise ProviderError("Stream interrupted. Submission was not retried.")
+    if in_thinking:
+        yield "</think>"
 
 
 class HTTPProvider:

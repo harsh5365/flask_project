@@ -15,7 +15,7 @@ export function catalogLabel(entry?: Options["catalog"][string]) {
   return entry ? `${entry.source} · Checked ${entry.checked_at.slice(0, 10)}` : "Built-in list · Awaiting first check";
 }
 
-export function RunFields({ settings, models, catalog, configure }: Pick<Options, "settings" | "models" | "catalog"> & { configure: (value: Settings) => void }) {
+export function RunFields({ settings, models, catalog, thinking_providers, configure }: Pick<Options, "settings" | "models" | "catalog" | "thinking_providers"> & { configure: (value: Settings) => void }) {
   const [query, filter] = useState("");
   const names = models[settings.provider];
   const matches = names.filter(name => name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -28,7 +28,7 @@ export function RunFields({ settings, models, catalog, configure }: Pick<Options
         <select value={settings.provider} onChange={e => {
           const provider = e.target.value;
           filter("");
-          configure({ ...settings, provider, funding: provider === "ollama" ? "personal" : settings.funding, model: models[provider][0] });
+          configure({ ...settings, provider, thinking: false, funding: provider === "ollama" ? "personal" : settings.funding, model: models[provider][0] });
         }}>
           {Object.keys(models).map(name => <option key={name} value={name}>{providerNames[name]}</option>)}
         </select>
@@ -55,6 +55,13 @@ export function RunFields({ settings, models, catalog, configure }: Pick<Options
         <input type="number" min={0} max={1} step="any" placeholder="Default" value={settings.temperature ?? ""}
           onChange={e => configure({ ...settings, temperature: e.target.value ? Number(e.target.value) : null })} />
       </label>
+      {thinking_providers.includes(settings.provider) && <label className="full share thinking-switch">
+        <span>Thinking mode · {settings.thinking ? "On" : "Off"}
+          <small>When supported, thinking uses output tokens and is saved in private run history.</small>
+        </span>
+        <input type="checkbox" role="switch" aria-label="Thinking mode" checked={settings.thinking}
+          onChange={e => configure({ ...settings, thinking: e.target.checked })} />
+      </label>}
     </fieldset>
   );
 }

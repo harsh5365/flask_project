@@ -327,6 +327,29 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(self.client.get(path).status_code, 404)
         self.assertEqual(self.client.put(path, json={}).status_code, 404)
 
+    def test_thinking_history(self) -> None:
+        path = f"/runs/settings?prompt={self.prompt}"
+        self.client.put(path, json={"thinking": True}).raise_for_status()
+        settings = self.client.get(path).json()["settings"]
+        self.assertTrue(settings["thinking"])
+        self.request["settings"] = settings
+        for chunks in [
+            [{"thinking": "one"}, {"thinking": " two"}, {"content": "answer"}],
+            [{"content": "one two</thi"}, {"content": "nk>answer"}],
+            [{"content": "<think>one two</think>answer"}],
+        ]:
+            self.send.return_value = httpx.Response(200, text="\n".join(
+                json.dumps({"message": chunk, "done": i == len(chunks) - 1})
+                for i, chunk in enumerate(chunks)
+            ))
+            key = self.client.post("/runs", json=self.request).raise_for_status().json()["id"]
+            self.service.process(UUID(key))
+            history = self.client.get(f"/runs?prompt={self.prompt}").json()
+            saved = next(item for item in history if item["id"] == key)
+            self.assertTrue(saved["settings"]["thinking"])
+            self.assertEqual(saved["output"], "<think>one two</think>answer")
+            self.assertIn(saved["output"], self.client.get(f"/runs/{key}/stream").text)
+
     def test_compatible_providers(self) -> None:
         for provider, model, host in [
             ("gemini", "gemini-3.5-flash-lite", "generativelanguage.googleapis.com"),

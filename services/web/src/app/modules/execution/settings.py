@@ -3,6 +3,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+THINKING_PROVIDERS = ("ollama", "qwen", "deepseek", "zai")
+
 PREFIXES = {
     "openai": ("gpt-", "o1", "o3", "o4"),
     "anthropic": ("claude-",),
@@ -40,10 +42,13 @@ class Settings(BaseModel):
     funding: Literal["personal", "platform"] = "personal"
     model: str = Field(default="qwen3:4b", min_length=1, max_length=200)
     max_tokens: int = Field(default=512, ge=1, le=4096)
+    thinking: bool = False
     temperature: float | None = Field(default=None, ge=0, le=1)
 
     @model_validator(mode="after")
     def supported(self) -> Self:
+        if self.thinking and self.provider not in THINKING_PROVIDERS:
+            raise ValueError("Thinking mode unavailable for this provider")
         if self.provider in PREFIXES and not self.model.startswith(
             PREFIXES[self.provider]
         ):

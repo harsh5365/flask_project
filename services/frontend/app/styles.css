@@ -401,3 +401,9 @@ body:has(.run-history[open]) { overflow: hidden; }
 .compact-preview { margin-top: 8px; }
 .compact-preview button { font-size: .84rem; white-space: normal; }
 .compact-preview pre { max-height: 20rem; overflow: auto; }
+
+.run-options .thinking-switch { flex-direction: row; padding-block: 4px; }
+.run-thinking { margin-top: 10px; border-radius: 10px; background: var(--wash); padding: 0 12px; }
+.run-thinking button { color: var(--accent); padding-inline: 0; }
+.run-thinking small { display: block; }
+.run-thinking pre { padding: 0 0 12px; margin-top: 0; color: var(--quiet); }

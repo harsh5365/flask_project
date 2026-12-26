@@ -52,6 +52,8 @@ def send(client, url, *, data=None, headers=None, method=None, status=200):
 def login(client, url, role, callback=site + "/auth/callback"):
     assert url.startswith(oidc + "/auth?")
     form = send(client, url)
+    if callback == site + "/auth/callback":
+        assert "/login/prompthive/css/prompthive-theme.css" in form
     action = html.unescape(re.search(r'<form[^>]*action="([^"]+)"', form)[1])
     assert action.startswith(issuer + "/login-actions/")
     location = send(client, action, data={

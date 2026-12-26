@@ -190,6 +190,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./infrastructure/keycloak:/opt/keycloak/data/import:ro
+      - ./infrastructure/themes/prompthive:/opt/keycloak/themes/prompthive:ro
       - keycloak_data:/opt/keycloak/data
     healthcheck:
       test:

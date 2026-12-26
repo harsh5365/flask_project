@@ -36,6 +36,8 @@ Keycloak runs in development mode with its own embedded database. Sign in to the
 
 ### Sign in to the application
 
+The [PromptHive login theme](infrastructure/themes/prompthive/login) follows PromptHive’s light or dark selection on the same hostname. A preference cookie scoped to `/realms/prompt-manager/` shares the choice across ports. Without it, Keycloak follows system appearance. On startup, `directory` sets this theme for `prompt-web` sign-in and registration, replacing any previous client selection. Run `./up.sh` to apply changes to an existing stack.
+
 Open [PromptHive](http://127.0.0.1:3000/) at this address. Login and signup requests from `localhost:3000` redirect here before Next.js sets the login cookie. Select **Sign up** to create a Keycloak account or **Log in** to use an existing account. New accounts receive the `user` role and can create private prompts. Email verification is disabled for local development. For the demo accounts, read the corresponding generated password from the private root `.env`.
 
 | Local account | Password variable | Platform access |
@@ -59,6 +61,8 @@ Signing in opens [My prompts](http://127.0.0.1:3000/prompts). Use the sidebar fo
 Pastes of at least 1,000 characters or 20 line breaks appear as compact text blocks. Type before or after a block, or choose **Edit** to open it inline. Saving and copying include the full text. The 12,000-character limit covers all messages, including separators. A paste that would exceed it leaves the draft unchanged.
 
 Use the library selector to switch between My prompts, Bookmarks, Explore and Featured. **Run locally** sends a saved revision and its preview values to Qwen through Ollama. The editor streams progress and saves private run history. Choose **Run in background** to leave the page and open **Run history** next to **Run prompt** when you return to watch, cancel or delete a run. Local runs spend no credits. Finished runs expire after 30 days by default. Set `RUN_RETENTION_DAYS` in the private root `.env` to change this.
+
+**Thinking mode** defaults to off for Ollama, Qwen, DeepSeek and Z.ai. Switch it on in Model settings and save the prompt settings or start a run. Model support varies. Thinking can use the output token budget before the final answer starts. Use **Show thinking** in the live result or private run history to inspect any thinking the provider returned. Hiding it keeps the saved text intact. Older Ollama results with only a closing marker display the text that was saved before that marker.
 
 OpenAI, Anthropic, Google Gemini, OpenRouter, Qwen, DeepSeek and Z.ai are opt-in. To enable them, generate a Fernet key with `uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` from `services/web`. Store it privately as `EXECUTION_ENCRYPTION_KEY` in the root `.env` and recreate the API and `workers`. In **Run settings**, save your personal key for each desired provider. Replacing or removing a key cancels queued runs for that provider. For Gemini use a [Google AI Studio key](https://aistudio.google.com/apikey). For Qwen use an Alibaba Cloud Model Studio Singapore key. Local Ollama requires no key. Your provider bills that key directly. See [execution](services/web/README.md#execution) for credential handling and recovery.
 

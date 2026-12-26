@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Funding, RunCost, credits, useEstimate } from "./run-funding";
 import { History, Play, RefreshCw, X } from "lucide-react";
 import { changeRun, history, savePreferences, submitRun } from "./run-actions";
+import RunOutput from "./run-output";
 import { RunFields, valid, providerNames } from "./run-fields";
 import type { Run, Options, Settings } from "./run-types";
 import type { Prompt } from "./types";
@@ -120,7 +121,7 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
         start(() => refresh(0));
       }}><History /> Run history</button>
     </div>
-    <RunFields settings={settings} models={options.models} catalog={options.catalog} configure={update} />
+    <RunFields settings={settings} models={options.models} catalog={options.catalog} thinking_providers={options.thinking_providers} configure={update} />
     {paid && <Funding settings={settings} eligible={eligible} balance={options.balance}
       quote={quote} estimating={estimating} choose={funding => update({ ...settings, funding })}
       retry={() => recheck(v => v + 1)} />}
@@ -150,7 +151,7 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
     {run && <div aria-live="polite"><strong>Version {run.version} · {stopping ? "Stopping…" : run.status}</strong>
       {stopping && <p>Waiting for the worker to save partial output and usage.</p>}
       <RunCost run={run} />
-      {run.error && <p>{run.error}</p>}{run.output && <pre>{run.output}</pre>}</div>}
+      {run.error && <p>{run.error}</p>}<RunOutput key={run.id} run={run} /></div>}
     <dialog className="run-history" ref={dialog} aria-labelledby="history-title"
       onClose={() => { setHistoryOpen(false); expand(""); }}>
       <header>
@@ -170,10 +171,11 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
             <span>{item.cancel_requested && !item.finished_at ? "Stopping…" : item.status}</span>
           </button>
           {expanded === item.id && <div className="history-body">
-            <p>{item.settings.provider} · {item.settings.model} · limit {item.settings.max_tokens} · temperature {item.settings.temperature ?? "default"}</p>
+            <p>{item.settings.provider} · {item.settings.model} · limit {item.settings.max_tokens} · temperature {item.settings.temperature ?? "default"}
+              {options.thinking_providers.includes(item.settings.provider) && ` · Thinking ${item.settings.thinking ? "on" : "off"}`}</p>
             <RunCost run={item} />
             <pre>{JSON.stringify(item.inputs, null, 2)}</pre>
-            {item.output && <pre>{item.output}</pre>}
+            <RunOutput run={item} />
             {item.error && <p>{item.error}</p>}
             <p>{item.input_tokens ?? "?"} in / {item.output_tokens ?? "?"} out · {item.duration_ms ?? "?"} ms · {item.estimated_usd == null ? "Cost unknown" : "~$" + item.estimated_usd}</p>
             <div className="version-actions">

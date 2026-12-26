@@ -4,7 +4,7 @@ import html
 import json
 import re
 import time
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 from urllib.request import HTTPCookieProcessor
 from uuid import uuid4
 
@@ -24,6 +24,13 @@ signup_url = send(signup, site + "/auth/login?signup=1", status=307)
 assert signup_url.startswith(oidc + "/auth?")
 assert parse_qs(urlsplit(signup_url).query)["prompt"] == ["create"]
 registration = send(signup, signup_url)
+theme = re.search(r'href="([^"]*/login/prompthive/css/prompthive-theme\.css)"', registration)
+assert theme, "Keycloak did not select the PromptHive client theme"
+stylesheet = send(signup, urljoin(issuer, html.unescape(theme[1])))
+assert 'html.login-pf[data-theme="dark"]' in stylesheet and "#70dfc2" in stylesheet
+script = re.search(r'src="([^"]*/login/prompthive/js/theme\.js)"', registration)
+assert script, "Keycloak did not load the theme preference script"
+assert "prompthive-theme=" in send(signup, urljoin(issuer, html.unescape(script[1])))
 assert 'name="password-confirm"' in registration and 'name="email"' in registration
 send(client, api + "/prompts/mine", status=401)
 send(client, api + "/prompts/mine", headers={"Authorization": "Bearer invalid"}, status=401)
@@ -120,6 +127,8 @@ assert float(wallet["balance"]) >= 0 and float(wallet["reserved"]) >= 0
 settings = send(client, site + "/prompts?view=settings")
 run_options = json.loads(send(client, api + "/runs/settings", headers=user))
 assert run_options["settings"]["funding"] == "personal"
+assert "ollama" in run_options["thinking_providers"]
+assert isinstance(run_options["settings"]["thinking"], bool)
 assert run_options["balance"] >= 0 and isinstance(run_options["platform_models"], list)
 providers = run_options["models"]
 assert all(names and len(names) == len(set(names)) for names in providers.values())
@@ -150,6 +159,9 @@ if public:
     assert "Available credits" in detail
     if "Run live" in detail:
         assert "Personal API key" in detail and "Platform credits" in detail
+    prefs = json.loads(send(client, api + f"/runs/settings?prompt={key}", headers=user))
+    supports_thinking = prefs["settings"]["provider"] in prefs["thinking_providers"]
+    assert ('aria-label="Thinking mode"' in detail) == supports_thinking
     assert "Save prompt settings" in detail and "Temperature" in detail
     for provider in providers:
         assert f'value="{provider}"' in detail

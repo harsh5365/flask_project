@@ -3,10 +3,21 @@
 import { Moon, Sun } from "lucide-react";
 import { useEffect } from "react";
 
+function syncLoginTheme() {
+  const theme = document.documentElement.dataset.theme;
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  try {
+    document.cookie = `prompthive-theme=${theme ?? ""}; Path=/realms/prompt-manager/; Max-Age=${theme ? 31536000 : 0}; SameSite=Lax${secure}`;
+  } catch {
+    // Keycloak falls back to system appearance if cookies are blocked.
+  }
+}
+
 function applyTheme(theme: string | null) {
   const root = document.documentElement;
   if (theme === "light" || theme === "dark") root.dataset.theme = theme;
   else delete root.dataset.theme;
+  syncLoginTheme();
 }
 
 function toggleTheme() {
@@ -25,6 +36,7 @@ function toggleTheme() {
 
 export function ThemeToggle() {
   useEffect(() => {
+    syncLoginTheme();
     function sync(event: StorageEvent) {
       if (event.key === "theme" || event.key === null) applyTheme(event.newValue);
     }

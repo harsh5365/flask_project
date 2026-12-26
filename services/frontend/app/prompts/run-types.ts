@@ -3,6 +3,7 @@ export type Settings = {
   funding: "personal" | "platform";
   model: string;
   max_tokens: number;
+  thinking: boolean;
   temperature: number | null;
 };
 
@@ -12,6 +13,7 @@ export type Options = {
   balance: number;
   platform_models: string[];
   settings: Settings;
+  thinking_providers: string[];
   catalog: Record<string, { source: string; checked_at: string }>;
   models: Record<string, string[]>;
 };
