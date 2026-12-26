@@ -7,3 +7,4 @@ class Account:
     subject: str
     admin: bool
     handle: str | None = None
+    verified: bool = False

@@ -25,9 +25,10 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
   const router = useRouter();
   const [revision, recheck] = useState(0);
   const platform = settings.funding === "platform";
-  const eligible = options.platform_models.includes(settings.model);
+  const listed = options.models[settings.provider].includes(settings.model);
+  const eligible = ["openai", "anthropic"].includes(settings.provider) && options.platform_models.includes(settings.model);
   const unavailable = paid && (platform ? !eligible : !options.key_storage || !key);
-  const estimating = paid && !dirty && valid(settings) && (!platform || eligible);
+  const estimating = listed && paid && !dirty && valid(settings) && (!platform || eligible);
   const quote = useEstimate(prompt.id, prompt.version, values, settings, estimating, revision);
   const stopping = run?.cancel_requested && !run.finished_at;
   const latest = rows.find(item => item.id === backgroundId);
@@ -105,14 +106,14 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
     });
   }
 
-  const disabled = pending || dirty || !!live || unavailable || !valid(settings) || (paid && (!quote || !!quote.error));
+  const disabled = !listed || pending || dirty || !!live || unavailable || !valid(settings) || (paid && (!quote || !!quote.error));
 
   return <>
-    <RunFields settings={settings} models={options.models} configure={update} />
+    <RunFields settings={settings} models={options.models} catalog={options.catalog} configure={update} />
     {paid && <Funding settings={settings} eligible={eligible} balance={options.balance}
       quote={quote} estimating={estimating} choose={funding => update({ ...settings, funding })}
       retry={() => recheck(v => v + 1)} />}
-    <button className="secondary" disabled={pending || !valid(settings) || (platform && !eligible)} onClick={() => start(async () => {
+    <button className="secondary" disabled={!listed || pending || !valid(settings) || (platform && !eligible)} onClick={() => start(async () => {
       const saved = await savePreferences(prompt.id, settings);
       notify(saved ? "Settings saved for this prompt." : "Unable to save prompt settings.");
     })}>Save prompt settings</button>
@@ -124,7 +125,7 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
       {options.key_storage ? " to add your API key." : " to check key storage."}
     </small> : <small>{paid ?
       `This sends the version and inputs to ${providerNames[settings.provider]} using your key ${key}. Provider charges may apply.` :
-      `Local Qwen uses the preview values. No credits are spent. Available credits · ${credits(options.balance)}`}</small>}
+      `Local Ollama uses the preview values. No credits are spent. Available credits · ${credits(options.balance)}`}</small>}
     <div className="version-actions">
       <button className="primary" disabled={disabled} onClick={() => launch(false)}>
         <Play /> {paid ? "Run live" : "Run locally"}

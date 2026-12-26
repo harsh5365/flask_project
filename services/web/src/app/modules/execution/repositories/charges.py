@@ -3,6 +3,8 @@ from uuid import UUID
 
 from sqlalchemy import Connection, text
 
+from app.modules.credits import committed
+
 
 def eligible(db: Connection, model: str) -> bool:
     return bool(
@@ -15,21 +17,24 @@ def eligible(db: Connection, model: str) -> bool:
     )
 
 
-def exceeds_cap(db: Connection, estimate: Decimal, cap: int) -> bool:
-    committed = db.scalar(
-        text(
-            "SELECT coalesce(sum(coalesce(charged_usd,reserved_usd)),0) FROM credits.run_charge"
-        )
-    )
-    return committed + estimate > cap
+def exceeds_cap(
+    db: Connection, estimate: Decimal, cap: int, period: str = "lifetime"
+) -> bool:
+    return committed(db, period) + estimate > cap
 
 
 def reserve(
-    db: Connection, key: UUID, actor: str, estimate: Decimal, rate: int, cap: int
+    db: Connection,
+    key: UUID,
+    actor: str,
+    estimate: Decimal,
+    rate: int,
+    cap: int,
+    period: str = "lifetime",
 ) -> None:
     # Serialize the global cap check across API processes before reading commitments.
     db.execute(text("SELECT pg_advisory_xact_lock(7319201)"))
-    if exceeds_cap(db, estimate, cap):
+    if exceeds_cap(db, estimate, cap, period):
         raise ValueError("Platform spending cap reached.")
     params = {
         "id": key,

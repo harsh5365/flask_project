@@ -7,15 +7,16 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import TypeAdapter
 
-from app.modules.access import require_user
+from app.modules.access import current_account, require_user
 from app.modules.access.entities import Account
 from app.modules.execution.entities import Run
 from app.modules.execution.schemas import Submission
 from app.modules.execution.services.run_service import RunService
-from app.modules.execution.settings import MODELS, Settings
+from app.modules.execution.settings import Settings
 
 router = APIRouter(prefix="/runs", tags=["execution"])
 User = Annotated[Account, Depends(require_user)]
+Runner = Annotated[Account, Depends(current_account)]
 
 
 def service(request: Request) -> RunService:
@@ -26,14 +27,14 @@ Execution = Annotated[RunService, Depends(service)]
 
 
 @router.get("/settings")
-def preferences(user: User, runs: Execution, prompt: UUID | None = None) -> dict:
+def preferences(user: Runner, runs: Execution, prompt: UUID | None = None) -> dict:
     settings = runs.preferences(user.subject, prompt)
     if settings is None:
         raise HTTPException(404, "Prompt unavailable")
     return {
         **runs.funding(user.subject),
         "settings": settings,
-        "models": {name: list(models) for name, models in MODELS.items()},
+        **runs.model_options(),
         "keys": runs.keys(user.subject),
         "key_storage": runs.cipher is not None,
     }
@@ -70,7 +71,7 @@ def remove_key(provider: str, user: User, runs: Execution) -> None:
 
 
 @router.post("/estimate")
-def estimate(body: Submission, user: User, runs: Execution) -> dict:
+def estimate(body: Submission, user: Runner, runs: Execution) -> dict:
     try:
         result = runs.estimate(user.subject, body)
     except ValueError as exc:
@@ -83,7 +84,7 @@ def estimate(body: Submission, user: User, runs: Execution) -> dict:
 @router.post("", status_code=202)
 def submit(
     body: Submission,
-    user: User,
+    user: Runner,
     runs: Execution,
     x_provider_key: Annotated[str | None, Header()] = None,
 ) -> dict[str, UUID]:

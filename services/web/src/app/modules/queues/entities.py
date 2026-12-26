@@ -9,3 +9,4 @@ class QueueStatus:
     running: int
     succeeded: int
     failed: int
+    paused: bool

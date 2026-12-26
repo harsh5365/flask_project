@@ -30,5 +30,6 @@ def require_admin(account: Account = Depends(require_user)) -> Account:
 
 
 @router.get("/me")
-def current_account(account: Account = Depends(require_user)) -> Account:
+def current_account(request: Request, account: Account = Depends(require_user)) -> Account:
+    request.app.state.credits.allocate(account.subject, account.verified)
     return account

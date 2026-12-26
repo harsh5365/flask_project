@@ -17,6 +17,10 @@ from app.modules.access.repositories.keycloak_directory_repository import (
 )
 from app.modules.access.repositories.sql_admin_repository import SQLAdminRepository
 from app.modules.access.services.admin_service import AdminService
+from app.modules.credits.controller import router as credits_router
+from app.modules.credits.repositories.sql_credit_repository import SQLCreditRepository
+from app.modules.credits.services.credit_service import CreditService
+from app.modules.execution.settings import MODELS
 from app.modules.execution.controller import router as execution_router
 from app.modules.execution.repositories.http_provider import HTTPProvider
 from app.modules.execution.repositories.sql_run_repository import SQLRunRepository
@@ -41,6 +45,8 @@ def execution_service(
         library or LibraryService(SQLPromptRepository(engine), OllamaRunner()),
         HTTPProvider(),
         os.getenv("EXECUTION_ENCRYPTION_KEY"),
+        {name: key for name in ("openai", "anthropic")
+         if (key := os.getenv(f"PLATFORM_{name.upper()}_API_KEY"))},
     )
 
 
@@ -61,6 +67,12 @@ def create_app(test_config: dict | None = None) -> FastAPI:
     app.state.prompts = PromptService(repository, ElasticIndex())
     app.state.library = LibraryService(repository, OllamaRunner())
     app.state.execution = execution_service(engine, app.state.library)
+    app.state.credits = CreditService(
+        SQLCreditRepository(engine),
+        {name: list(MODELS[name]) for name in ("openai", "anthropic")},
+        list(app.state.execution.platform_keys),
+    )
+    app.include_router(credits_router)
     app.include_router(execution_router)
     app.state.admin = AdminService(
         SQLAdminRepository(engine), KeycloakDirectoryRepository()

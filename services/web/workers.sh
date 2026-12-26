@@ -8,7 +8,7 @@ worker() {
 
 worker execution execution &
 execution=$!
-unset EXECUTION_ENCRYPTION_KEY
+unset EXECUTION_ENCRYPTION_KEY PLATFORM_OPENAI_API_KEY PLATFORM_ANTHROPIC_API_KEY
 worker maintenance maintenance,analytics,email &
 maintenance=$!
 worker indexing indexing &
@@ -19,6 +19,7 @@ shutdown() {
     wait
 }
 trap 'shutdown; exit 0' TERM INT
+celery -A app.worker call maintenance.models
 wait -n || true
 shutdown
 exit 1

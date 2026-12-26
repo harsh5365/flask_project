@@ -3,6 +3,7 @@
 import os
 
 from celery import Celery
+from celery.schedules import crontab
 from kombu import Exchange, Queue
 
 queues = ("indexing", "execution", "email", "analytics", "maintenance")
@@ -17,6 +18,7 @@ app.conf.update(
     worker_prefetch_multiplier=1,
     task_acks_late=True,
     beat_schedule={
+        "models": {"task": "maintenance.models", "schedule": crontab(hour=2, minute=0)},
         "relay": {"task": "maintenance.relay", "schedule": 3.0},
         "runs": {"task": "maintenance.runs", "schedule": 3.0},
         "reports": {

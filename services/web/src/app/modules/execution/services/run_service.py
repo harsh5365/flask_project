@@ -29,6 +29,23 @@ class RunService:
         self.provider = provider
         self.cipher = Fernet(encryption_key) if encryption_key else None
 
+    def model_options(self) -> dict:
+        catalog = self.runs.catalog()
+        return {
+            "models": {
+                name: catalog[name]["models"] if name in catalog else list(defaults)
+                for name, defaults in MODELS.items()
+            },
+            "catalog": {
+                name: {"checked_at": row["checked_at"], "source": row["source"]}
+                for name, row in catalog.items()
+            },
+        }
+
+    def _validate_model(self, settings: Settings) -> None:
+        if settings.model not in self.model_options()["models"][settings.provider]:
+            raise ValueError("Model unavailable. Choose another model.")
+
     def funding(self, actor: str) -> dict:
         balance, models = self.runs.funding(actor)
         return {
@@ -42,7 +59,10 @@ class RunService:
             ],
         }
 
-    def _estimate(self, actor: str, request: Submission) -> Decimal | None:
+    def _estimate(
+        self, actor: str, request: Submission
+    ) -> dict[str, Decimal | None] | None:
+        self._validate_model(request.settings)
         if sum(len(k) + len(v) for k, v in request.inputs.items()) > 24000 or any(
             "\0" in value for value in request.inputs.values()
         ):
@@ -65,14 +85,21 @@ class RunService:
             raise ValueError("Platform execution is disabled.")
         budget = 32 + sum(len(m.content.encode()) + 32 for m in messages)
         cost = request.settings.cost(budget, request.settings.max_tokens)
-        return Decimal(str(cost)).quantize(Decimal("0.00000001"))
+        return {
+            "usd": Decimal(str(cost)).quantize(Decimal("0.00000001"))
+            if cost is not None
+            else None
+        }
 
     def estimate(self, actor: str, request: Submission) -> dict | None:
-        cost = self._estimate(actor, request)
-        if cost is None:
+        estimate = self._estimate(actor, request)
+        if estimate is None:
             return None
-        result = {"usd": float(cost)}
+        cost = estimate["usd"]
+        result = {"usd": float(cost) if cost is not None else None}
         if request.settings.funding == "platform":
+            if cost is None:
+                raise ValueError("Platform pricing unavailable.")
             balance, amount, error = self.runs.quote(
                 actor, request.settings.model, cost
             )
@@ -89,7 +116,7 @@ class RunService:
             and not self.cipher
         ):
             raise ValueError("Personal key execution is disabled")
-        run = self.runs.enqueue(actor, request, estimate)
+        run = self.runs.enqueue(actor, request, estimate["usd"])
         if run is None:
             raise ValueError("Save a personal key in Run settings first.")
         return run
@@ -114,6 +141,7 @@ class RunService:
         )
 
     def save_preferences(self, actor: str, prompt: UUID, settings: Settings) -> bool:
+        self._validate_model(settings)
         if self.library.state(actor, prompt) is None:
             return False
         if (

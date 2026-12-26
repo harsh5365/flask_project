@@ -68,6 +68,8 @@ class ExecutionTests(unittest.TestCase):
         )
         app = create_app({"DATABASE_URL": url})
         app.state.execution = self.service
+        app.state.credits.repository.engine = scoped
+        app.state.admin.repository.engine = scoped
         app.dependency_overrides[require_user] = lambda: self.actor
         self.client = self.enterContext(TestClient(app))
 
@@ -83,6 +85,29 @@ class ExecutionTests(unittest.TestCase):
             ).raise_for_status()
         response = self.client.post("/runs", json=self.request)
         return UUID(response.raise_for_status().json()["id"])
+
+    def test_discovered_model_and_retired_preferences(self) -> None:
+        self.runs.replace_catalog("openai", ["gpt-new"], "Provider API")
+        options = self.client.get("/runs/settings").json()
+        self.assertEqual(options["models"]["openai"], ["gpt-new"])
+        self.assertEqual(options["catalog"]["openai"]["source"], "Provider API")
+        self.assertEqual(self.client.post("/runs", json=self.request).status_code, 422)
+        settings = self.request["settings"]
+        settings["model"] = "gpt-new"
+        self.assertIsNone(
+            self.client.post("/runs/estimate", json=self.request).json()["usd"]
+        )
+        key = self.queue()
+        settings["funding"] = "platform"
+        self.assertEqual(self.client.post("/runs", json=self.request).status_code, 422)
+        self.runs.replace_catalog("openai", ["gpt-next"], "Provider API")
+        self.assertEqual(
+            self.client.get(f"/runs/{key}").json()["settings"]["model"], "gpt-new"
+        )
+        url = f"/runs/settings?prompt={self.prompt}"
+        self.assertEqual(self.client.get(url).json()["settings"]["model"], "gpt-new")
+        settings["funding"] = "personal"
+        self.assertEqual(self.client.put(url, json=settings).status_code, 422)
 
     def test_pinned_version_history_and_expiry(self) -> None:
         key = self.queue()
@@ -373,6 +398,64 @@ class ExecutionTests(unittest.TestCase):
         return UUID(
             self.client.post("/runs", json=self.request).raise_for_status().json()["id"]
         )
+
+    def test_verified_wallet_policy_and_ledger(self) -> None:
+        policy = dict(signup=1000, rate=1000000, cap=1, period="monthly")
+        self.assertEqual(
+            self.client.put("/admin/credits", json=policy).status_code, 403
+        )
+        admin = Account("issuer", self.owner, True)
+        self.actor = admin
+        self.assertEqual(
+            self.client.put("/admin/credits", json={**policy, "rate": -1}).status_code,
+            422,
+        )
+        self.client.put("/admin/credits", json=policy).raise_for_status()
+        self.client.put("/admin/models/gpt-4.1-mini?enabled=true").raise_for_status()
+        self.actor = self.runner
+        self.assertEqual(self.client.get("/credits").json()["balance"], "0")
+        self.actor = Account("issuer", self.runner.subject, False, verified=True)
+        self.client.get("/me").raise_for_status()
+        self.client.get("/me").raise_for_status()
+        self.assertEqual(self.balance(), 1000)
+        self.service.platform_keys = {"openai": "test-platform-key"}
+        self.request["settings"]["funding"] = "platform"
+        key = self.funded_run()
+        wallet = self.client.get("/credits").json()
+        self.assertEqual(Decimal(wallet["balance"]) + Decimal(wallet["reserved"]), 1000)
+        self.assertGreater(Decimal(wallet["reserved"]), 0)
+        self.client.post(f"/runs/{key}/cancel").raise_for_status()
+        self.actor = admin
+        self.assertEqual(self.client.get("/credits").json()["entries"], [])
+        path = f"/admin/grants/{uuid4()}?account={self.runner.subject}&amount=25"
+        self.client.put(path).raise_for_status()
+        self.client.put(path).raise_for_status()
+        self.assertEqual(self.client.put(path[:-2] + "50").status_code, 409)
+        self.actor = Account("issuer", self.runner.subject, False, verified=True)
+        wallet = self.client.get("/credits").json()
+        self.assertEqual(Decimal(wallet["balance"]), 1025)
+        self.assertCountEqual(
+            [row["kind"] for row in wallet["entries"]],
+            ["grant", "signup", "reservation", "settlement"],
+        )
+        self.assertEqual(sum(Decimal(row["amount"]) for row in wallet["entries"]), 1025)
+
+    def test_spending_period(self) -> None:
+        self.platform()
+        key = self.funded_run()
+        self.db.execute(
+            text(
+                "UPDATE credits.run_charge SET created_at=now()-interval '2 months' WHERE run_id=:key"
+            ),
+            {"key": key},
+        )
+        self.actor = Account("issuer", self.owner, True)
+        for period in ("lifetime", "monthly"):
+            self.client.put(
+                "/admin/credits", json=dict(signup=0, rate=100, cap=1, period=period)
+            ).raise_for_status()
+            spent = Decimal(self.client.get("/admin/credits").json()["committed"])
+            self.assertEqual(spent > 0, period == "lifetime")
 
     def test_platform_reservation_and_queued_refund(self) -> None:
         self.request["settings"]["funding"] = "platform"

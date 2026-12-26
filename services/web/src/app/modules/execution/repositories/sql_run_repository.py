@@ -2,8 +2,9 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
+from app.modules.credits import limits
 from app.modules.execution.entities import Run
 from app.modules.execution.repositories.charges import (
     eligible,
@@ -45,13 +46,40 @@ def unpack(row: dict) -> Run:
 
 
 class SQLRunRepository:
-    def __init__(self, engine: Engine, rate: int = 0, cap: int = 0):
+    def __init__(self, engine: Engine, rate: int | None = None, cap: int | None = None):
         self.rate = rate
         self.cap = cap
         self.engine = engine
 
+    def _limits(self, db: Connection) -> tuple[int, int, str]:
+        if self.rate is not None and self.cap is not None:
+            return self.rate, self.cap, "lifetime"
+        return limits(db)
+
+    def catalog(self) -> dict[str, dict]:
+        with self.engine.connect() as db:
+            rows = db.execute(
+                text(
+                    "SELECT provider, models, source, checked_at FROM execution.model_catalog"
+                )
+            )
+            return {row.provider: dict(row._mapping) for row in rows}
+
+    def replace_catalog(self, provider: str, models: list[str], source: str) -> None:
+        with self.engine.begin() as db:
+            db.execute(
+                text("""
+                INSERT INTO execution.model_catalog (provider, models, source)
+                VALUES (:provider, :models, :source)
+                ON CONFLICT (provider) DO UPDATE SET
+                    models=excluded.models, source=excluded.source, checked_at=now()
+            """),
+                dict(provider=provider, models=models, source=source),
+            )
+
     def funding(self, actor: str) -> tuple[Decimal, list[str]]:
         with self.engine.connect() as db:
+            rate, cap, _ = self._limits(db)
             balance = db.scalar(BALANCE, {"actor": actor}) or Decimal(0)
             models = (
                 list(
@@ -59,7 +87,7 @@ class SQLRunRepository:
                         text("SELECT model FROM credits.platform_model WHERE enabled")
                     )
                 )
-                if self.rate > 0 and self.cap > 0
+                if rate > 0 and cap > 0
                 else []
             )
             return balance, models
@@ -68,12 +96,13 @@ class SQLRunRepository:
         self, actor: str, model: str, estimate: Decimal
     ) -> tuple[Decimal, Decimal, str | None]:
         with self.engine.connect() as db:
-            if self.rate <= 0 or self.cap <= 0 or not eligible(db, model):
+            rate, cap, period = self._limits(db)
+            if rate <= 0 or cap <= 0 or not eligible(db, model):
                 raise ValueError("Platform funding unavailable for this model.")
             balance = db.scalar(BALANCE, {"actor": actor}) or Decimal(0)
-            amount = estimate * self.rate
+            amount = estimate * rate
             error = None
-            if exceeds_cap(db, estimate, self.cap):
+            if exceeds_cap(db, estimate, cap, period):
                 error = "Platform spending cap reached."
             elif amount > balance:
                 error = "Insufficient platform credits."
@@ -135,14 +164,15 @@ class SQLRunRepository:
         }
         with self.engine.begin() as db:
             if request.settings.funding == "platform":
+                rate, cap, period = self._limits(db)
                 if (
                     not estimate
-                    or self.rate <= 0
-                    or self.cap <= 0
+                    or rate <= 0
+                    or cap <= 0
                     or not eligible(db, request.settings.model)
                 ):
                     raise ValueError("Platform funding unavailable for this model.")
-                reserve(db, key, actor, estimate, self.rate, self.cap)
+                reserve(db, key, actor, estimate, rate, cap, period)
             elif request.settings.provider != "ollama":
                 # Serialize enqueue with replacement/removal until the job is committed.
                 params["credential"] = db.scalar(

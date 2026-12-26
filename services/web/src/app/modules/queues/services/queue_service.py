@@ -13,3 +13,6 @@ class QueueService:
 
     def retry(self, key: UUID) -> bool:
         return self.repository.retry(key)
+
+    def set_paused(self, queue: str, paused: bool) -> bool:
+        return self.repository.set_paused(queue, paused)

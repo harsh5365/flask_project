@@ -1,4 +1,5 @@
-import { Bookmark, Files, SlidersHorizontal } from "lucide-react";
+import WalletView from "./wallet";
+import { Bookmark, Files, Wallet, SlidersHorizontal } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { Header } from "../shell";
 import { request, workspaceRole } from "../request";
@@ -18,14 +19,17 @@ export default async function Prompts({ searchParams }: PageProps<"/prompts">) {
   const role = await workspaceRole();
   if (!role) redirect("/");
   if (role === "admin") redirect("/admin");
-  const { id, view, q, collection, rank, category, creator } = await searchParams;
+  const { id, offset, view, q, collection, rank, category, creator } = await searchParams;
   const searchable = view === "explore" || view === "featured" || view === "search";
   const section = searchable || view === "saved" ? view : "mine";
   const query = searchable && typeof q === "string" ? q.trim().slice(0, 500) : "";
   const selected = section === "saved" && typeof collection === "string" ? collection : "bookmarks";
   const collections = () => read<string[]>("/prompts/collections");
   let content;
-  if (view === "settings" || id !== undefined || view === "new") {
+  if (view === "credits") {
+    const start = Number(offset);
+    content = <WalletView offset={Number.isInteger(start) && start > 0 && start <= 2147483647 ? start : 0} />;
+  } else if (view === "settings" || id !== undefined || view === "new") {
     if (view === "settings") {
       content = <RunSettings options={await read<Options>("/runs/settings")} />;
     } else {
@@ -73,11 +77,14 @@ export default async function Prompts({ searchParams }: PageProps<"/prompts">) {
       <main className="studio">
         <aside>
           <nav aria-label="Prompt library">
-            <a href="/prompts" aria-current={section === "mine" && view !== "settings" ? "page" : undefined}>
+            <a href="/prompts" aria-current={section === "mine" && view !== "settings" && view !== "credits" ? "page" : undefined}>
               <Files /> My prompts
             </a>
             <a href="/prompts?view=saved" aria-current={section === "saved" ? "page" : undefined}>
               <Bookmark /> Bookmarks
+            </a>
+            <a href="/prompts?view=credits" aria-current={view === "credits" ? "page" : undefined}>
+              <Wallet /> Credits
             </a>
             <a href="/prompts?view=settings" aria-current={view === "settings" ? "page" : undefined}>
               <SlidersHorizontal /> Run settings

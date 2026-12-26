@@ -13,3 +13,15 @@ export async function retryFailure(_: string, data: FormData): Promise<string> {
   revalidatePath("/admin");
   return response.ok ? "Retry queued." : "This attempt is no longer eligible for retry.";
 }
+
+export async function changeConsumption(_: string, data: FormData): Promise<string> {
+  const queue = data.get("queue");
+  const action = data.get("action");
+  if (typeof queue !== "string" || !["execution", "indexing", "maintenance", "analytics", "email"].includes(queue)
+    || (action !== "pause" && action !== "resume")) return "Invalid queue command.";
+  const response = await request(`/admin/queues/${queue}/consumption/${action}`, { method: "POST" });
+  revalidatePath("/admin");
+  if (response.status === 409) return "Check the assigned worker.";
+  if (!response.ok) return "Unconfirmed. Refresh to check.";
+  return "Command accepted.";
+}

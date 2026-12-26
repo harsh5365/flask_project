@@ -1,12 +1,13 @@
 import { recentJobs } from "./flower";
 import { JobHistory } from "./job-history";
 import { request } from "../request";
-import { RefreshQueues, Retry } from "./queue-controls";
+import { Consumption, RefreshQueues, Retry } from "./queue-controls";
 
 type Snapshot = {
   queues: {
     name: string;
     worker: string | null;
+    paused: boolean;
     waiting: number;
     running: number;
     succeeded: number;
@@ -44,18 +45,20 @@ export async function Queues() {
       </section>
       <article>
         <div className="row"><h2>Worker status</h2><RefreshQueues /></div>
-        <small>Refreshes every 15 seconds. Totals count Celery attempts since monitoring started.</small>
+        <small>Pausing stops new deliveries. Running jobs can finish. Workers resume all queues on restart.</small>
         <div className="admin-table" tabIndex={0} role="region" aria-label="Queue status">
           <table>
-            <thead><tr><th>Queue</th><th>Worker</th><th>Waiting</th><th>Running</th>
-              <th>Succeeded</th><th>Failed</th></tr></thead>
+            <thead><tr><th>Queue</th><th>Worker</th><th>Status</th><th>Waiting</th><th>Running</th>
+              <th>Succeeded</th><th>Failed</th><th>Control</th></tr></thead>
             <tbody>{queues.map(q => (
               <tr key={q.name}>
                 <th scope="row">{q.name}</th>
-                <td><span className={q.worker ? "enabled" : "disabled"}>
-                  {q.worker ? q.worker : "No response"}
+                <td>{q.worker ?? "—"}</td>
+                <td><span className={q.worker && !q.paused ? "enabled" : "disabled"}>
+                  {!q.worker ? "No response" : q.paused ? "Paused" : "Active"}
                 </span></td>
                 <td>{q.waiting}</td><td>{q.running}</td><td>{q.succeeded}</td><td>{q.failed}</td>
+                <td>{q.worker ? <Consumption key={String(q.paused)} queue={q.name} paused={q.paused} /> : "—"}</td>
               </tr>
             ))}</tbody>
           </table>

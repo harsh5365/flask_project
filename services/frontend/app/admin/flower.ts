@@ -7,6 +7,9 @@ type Task = {
   state: string;
   worker: string | null;
   timestamp: number;
+  received: number | null;
+  started: number | null;
+  retries: number | null;
   runtime: number | null;
 };
 
@@ -33,6 +36,9 @@ export async function recentJobs(): Promise<Job[] | null> {
       state: task.state,
       worker: task.worker?.split("@")[0] ?? "—",
       updated: task.timestamp * 1000,
+      received: task.received ? task.received * 1000 : null,
+      started: task.started ? task.started * 1000 : null,
+      retries: task.retries ?? 0,
       runtime: task.runtime,
     })).sort((a, b) => b.updated - a.updated);
   } catch {

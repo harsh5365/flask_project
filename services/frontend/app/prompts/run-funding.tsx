@@ -46,6 +46,7 @@ export function Funding({ settings, eligible, balance, quote, estimating, choose
     <div className="run-cost" aria-live="polite">
       <span>Available credits <strong>{credits(quote?.balance ?? balance)}</strong></span>
       {estimating && !quote && <small>Estimating cost…</small>}
+      {quote?.usd === null && <small>Price unavailable. Check your provider’s rates before running.</small>}
       {quote?.usd != null && <span>Estimated cost <strong>~${credits(quote.usd)}</strong></span>}
       {quote?.credits != null && <span>To reserve <strong>{credits(quote.credits)} credits</strong></span>}
     </div>

@@ -28,4 +28,4 @@ class Keycloak:
         handle = claims.get("preferred_username")
         if not isinstance(handle, str) or "@" in handle:
             handle = None
-        return Account(self.issuer, claims["sub"], "admin" in roles, handle)
+        return Account(self.issuer, claims["sub"], "admin" in roles, handle, claims.get("email_verified") is True)

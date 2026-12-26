@@ -12,6 +12,7 @@ export type Options = {
   balance: number;
   platform_models: string[];
   settings: Settings;
+  catalog: Record<string, { source: string; checked_at: string }>;
   models: Record<string, string[]>;
 };
 
@@ -38,7 +39,7 @@ export type Run = {
 };
 
 export type Estimate = {
-  usd?: number;
+  usd?: number | null;
   credits?: number;
   balance?: number;
   error?: string | null;

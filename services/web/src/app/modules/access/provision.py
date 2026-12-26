@@ -24,6 +24,18 @@ def provision() -> None:
         def clients(name: str) -> list[dict]:
             return api.get("clients", params={"clientId": name}).raise_for_status().json()
 
+        # Expose verification without adding the email address to prompt-web tokens.
+        web = clients("prompt-web")[0]
+        if not any(m.get("config", {}).get("claim.name") == "email_verified"
+                   for m in web.get("protocolMappers", [])):
+            api.post(f"clients/{web['id']}/protocol-mappers/models", json={
+                "name": "Verified account",
+                "protocol": "openid-connect",
+                "protocolMapper": "oidc-usermodel-property-mapper",
+                "config": {"user.attribute": "emailVerified", "claim.name": "email_verified",
+                           "jsonType.label": "boolean", "access.token.claim": "true"},
+            }).raise_for_status()
+
         name = "prompt-directory"
         if not clients(name):
             api.post("clients", json={

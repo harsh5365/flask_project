@@ -19,6 +19,20 @@ HISTORY = "monitor:failures"
 COUNTS = "monitor:counts"
 DAY = 86400
 
+# Match the worker names in workers.sh even when a worker has no active queues.
+OWNERS = {
+    "execution": "execution",
+    "indexing": "indexing",
+    "maintenance": "maintenance",
+    "analytics": "maintenance",
+    "email": "maintenance",
+}
+
+
+def owner(queue: str, bindings: dict) -> str | None:
+    nodes = [node for node in bindings if node.partition("@")[0] == OWNERS.get(queue)]
+    return nodes[0] if len(nodes) == 1 else None
+
 
 class CeleryQueueRepository:
     def __init__(self, app: Celery):
@@ -49,6 +63,29 @@ class CeleryQueueRepository:
                 pipe.delete(marker)
             pipe.execute()
 
+    def set_paused(self, queue: str, paused: bool) -> bool:
+        if queue not in OWNERS:
+            return False
+        try:
+            control = self.app.control
+            bindings = control.inspect(timeout=1).active_queues() or {}
+            node = owner(queue, bindings)
+            if not node or any(
+                item["name"] == queue
+                for other, items in bindings.items() if other != node for item in items
+            ):
+                return False
+            consuming = any(item["name"] == queue for item in bindings[node])
+            if (not consuming) == paused:
+                return True
+            command = control.cancel_consumer if paused else control.add_consumer
+            replies = command(queue, destination=[node], reply=True, timeout=1)
+            if not any("ok" in reply.get(node, {}) for reply in replies or []):
+                raise MonitorUnavailable
+            return True
+        except (RedisError, OperationalError, OSError) as error:
+            raise MonitorUnavailable from error
+
     def snapshot(self) -> Snapshot:
         try:
             counts = self.redis.hgetall(COUNTS)
@@ -67,12 +104,18 @@ class CeleryQueueRepository:
                 for name in queues:
                     pipe.llen(name)
                 lengths = pipe.execute()
-            rows = [
-                QueueStatus(name, workers.get(name), length, running[name],
-                            int(counts.get(f"{name}:SUCCESS", 0)),
-                            int(counts.get(f"{name}:FAILURE", 0)))
-                for name, length in zip(queues, lengths, strict=True)
-            ]
+            rows = []
+            for name, length in zip(queues, lengths, strict=True):
+                paused = name not in workers and owner(name, bindings) is not None
+                rows.append(QueueStatus(
+                    name=name,
+                    worker=OWNERS[name] if paused else workers.get(name),
+                    waiting=length,
+                    running=running[name],
+                    succeeded=int(counts.get(f"{name}:SUCCESS", 0)),
+                    failed=int(counts.get(f"{name}:FAILURE", 0)),
+                    paused=paused,
+                ))
             events = [json.loads(raw) for raw in self.redis.lrange(HISTORY, 0, 49)]
             failures = []
             for event in events:

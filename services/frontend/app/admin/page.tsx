@@ -1,4 +1,5 @@
-import { Activity, ChartColumn, ExternalLink, LayoutDashboard, ListChecks, Server, Users } from "lucide-react";
+import { CreditPolicy, Grant, ModelToggle, type Policy } from "./credit-controls";
+import { Activity, ChartColumn, ExternalLink, LayoutDashboard, ListChecks, Server, Users, Wallet } from "lucide-react";
 import { redirect } from "next/navigation";
 import { request, workspaceRole } from "../request";
 import { Queues } from "./queues";
@@ -7,6 +8,7 @@ import { Header } from "../shell";
 const sections = [
   { view: "overview", label: "Overview", icon: LayoutDashboard },
   { view: "users", label: "Users", icon: Users },
+  { view: "credits", label: "Credits", icon: Wallet },
   { view: "models", label: "Models", icon: Server },
   { view: "queues", label: "Queues", icon: ListChecks },
   { view: "logs", label: "Activity logs", icon: Activity },
@@ -108,11 +110,11 @@ async function UserList({ page }: { page: number }) {
       {data.users.length === 0 ? <p>No users on this page.</p> : (
         <div className="admin-table" tabIndex={0} role="region" aria-label="User directory">
           <table aria-label="Users">
-            <thead><tr><th>Username</th><th>Email</th><th>Status</th><th>User ID</th></tr></thead>
+            <thead><tr><th>Username</th><th>Email</th><th>Status</th><th>User ID</th><th>Credits</th></tr></thead>
             <tbody>{data.users.map(user => (
               <tr key={user.id}>
                 <th scope="row">{user.username}</th><td>{user.email || "—"}</td>
-                <td><Status enabled={user.enabled} /></td><td>{user.id}</td>
+                <td><Status enabled={user.enabled} /></td><td>{user.id}</td><td><Grant id={user.id} name={user.username} /></td>
               </tr>
             ))}</tbody>
           </table>
@@ -128,17 +130,20 @@ async function UserList({ page }: { page: number }) {
 }
 
 async function ModelList() {
-  const rows = Object.entries(await models()).sort(([a], [b]) => a.localeCompare(b));
+  const policy: Policy = await (await request("/admin/credits")).json();
+  const supported = Object.values(policy.models).flat();
+  const rows = Object.entries<boolean>({ ...Object.fromEntries(supported.map(m => [m, false])), ...await models() }).sort(([a], [b]) => a.localeCompare(b));
   return (
     <article>
       <h2>Platform model settings</h2>
+      <p>Platform credits require a priced model in the current catalog, a platform key and an active <a href="/admin?view=credits">credit policy</a>.</p>
       {rows.length === 0 ? <p>No platform model settings configured.</p> : (
-        <table aria-label="Platform model settings">
-          <thead><tr><th>Model</th><th>Status</th></tr></thead>
+        <div className="admin-table" tabIndex={0} role="region" aria-label="Platform models"><table aria-label="Platform model settings">
+          <thead><tr><th>Model</th><th>Status</th><th>Action</th></tr></thead>
           <tbody>{rows.map(([name, enabled]) => (
-            <tr key={name}><th scope="row">{name}</th><td><Status enabled={enabled} /></td></tr>
+            <tr key={name}><th scope="row">{name}</th><td><Status enabled={enabled} /></td><td>{supported.includes(name) ? <ModelToggle model={name} enabled={enabled} /> : "Unpriced"}</td></tr>
           ))}</tbody>
-        </table>
+        </table></div>
       )}
     </article>
   );
@@ -170,6 +175,7 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
           <h1>{current.label}</h1>
           {current.view === "overview" && <Overview />}
           {current.view === "users" && <UserList page={validPage ? number : 1} />}
+          {current.view === "credits" && <CreditPolicy policy={await (await request("/admin/credits")).json()} />}
           {current.view === "models" && <ModelList />}
           {current.view === "queues" && <Queues />}
           {current.view === "logs" && <Logs limit={100} />}

@@ -29,7 +29,8 @@ send(client, api + "/prompts/mine", headers={"Authorization": "Bearer invalid"},
 user, admin = token("user"), token("admin")
 assert not json.loads(send(client, api + "/me", headers=user))["admin"]
 assert json.loads(send(client, api + "/me", headers=admin))["admin"]
-for route in ("/admin/analytics", "/admin/models", "/admin/users", "/admin/logs", "/admin/queues"):
+assert json.loads(send(client, api + "/me", headers=user))["verified"] is True
+for route in ("/admin/credits", "/admin/analytics", "/admin/models", "/admin/users", "/admin/logs", "/admin/queues"):
     send(client, api + route, status=401)
     send(client, api + route, headers=user, status=403)
     send(client, api + route, headers=admin)
@@ -38,6 +39,27 @@ assert {q["name"]: q["worker"] for q in snapshot["queues"]} == {
     "execution": "execution", "maintenance": "maintenance", "indexing": "indexing",
     "analytics": "maintenance", "email": "maintenance",
 }
+control = api + "/admin/queues/email/consumption/"
+for headers, status in [(None, 401), (user, 403)]:
+    send(client, control + "pause", method="POST", headers=headers, status=status)
+send(client, control + "purge", method="POST", headers=admin, status=422)
+send(client, api + "/admin/queues/unknown/consumption/pause", method="POST", headers=admin, status=422)
+
+
+def email_paused() -> bool:
+    status = json.loads(send(client, api + "/admin/queues", headers=admin))
+    return next(q["paused"] for q in status["queues"] if q["name"] == "email")
+
+
+# Exercise the reserved queue only and preserve an existing admin pause.
+if not next(q["paused"] for q in snapshot["queues"] if q["name"] == "email"):
+    try:
+        send(client, control + "pause", method="POST", headers=admin, status=202)
+        assert email_paused()
+    finally:
+        send(client, control + "resume", method="POST", headers=admin, status=202)
+    assert not email_paused()
+
 retry = api + f"/admin/queues/{uuid4()}/retry"
 for headers, status in [(None, 401), (user, 403), (admin, 409)]:
     send(client, retry, method="POST", headers=headers, status=status)
@@ -60,13 +82,16 @@ assert "Admin panel" in overview and "Total users" in overview and "Events by ty
 assert "My prompts" not in overview and "Explore" not in overview and 'href="/prompts' not in overview
 assert f'href="{grafana}"' in overview and "Sign out" in overview
 assert directory["users"][0]["username"] in html.unescape(send(admin_browser, site + "/admin?view=users"))
+assert "Credit policy" in send(admin_browser, site + "/admin?view=credits")
 assert "Platform model settings" in send(admin_browser, site + "/admin?view=models")
 queue_page = send(admin_browser, site + "/admin?view=queues")
 assert "Worker status" in queue_page and "Recent failures" in queue_page
 assert "Recent jobs" in queue_page and "Flower · Latest" in queue_page and "Search jobs" in queue_page
+assert "Hide scheduled tasks" in queue_page and "Automatic refresh" in queue_page
+assert "Pause email" in queue_page or "Resume email" in queue_page
 assert "maintenance" in queue_page and "indexing" in queue_page
 assert "Recent activity" in send(admin_browser, site + "/admin?view=logs")
-for route in ("/runs", "/runs/settings", "/prompts/discover", "/prompts/explore", "/prompts/saved", "/prompts/collections"):
+for route in ("/credits", "/runs", "/runs/settings", "/prompts/discover", "/prompts/explore", "/prompts/saved", "/prompts/collections"):
     send(client, api + route, status=401)
     send(client, api + route, headers=user)
 send(client, api + "/tasks", headers=user, status=404)
@@ -87,12 +112,18 @@ assert "Sign out" in page and "Shared tasks" not in page
 assert "theme-toggle" in page and "Explore" in page and "Bookmarks" in page
 assert "My prompts" in page and "New prompt" in page and "Search your prompts and public prompts" in page
 sidebar = re.search(r"<aside.*?</aside>", page, re.S)[0]
-assert sidebar.count("<a ") == 3 and "Run settings" in sidebar and "Explore" not in sidebar and "<input" not in sidebar
+assert sidebar.count("<a ") == 4 and "Credits" in sidebar and "Run settings" in sidebar and "Explore" not in sidebar and "<input" not in sidebar
+assert "Credit history" in send(client, site + "/prompts?view=credits")
+wallet = json.loads(send(client, api + "/credits", headers=user))
+assert float(wallet["balance"]) >= 0 and float(wallet["reserved"]) >= 0
 settings = send(client, site + "/prompts?view=settings")
 run_options = json.loads(send(client, api + "/runs/settings", headers=user))
 assert run_options["settings"]["funding"] == "personal"
 assert run_options["balance"] >= 0 and isinstance(run_options["platform_models"], list)
 providers = run_options["models"]
+assert all(names and len(names) == len(set(names)) for names in providers.values())
+assert run_options["catalog"].keys() <= providers.keys()
+assert "Local Ollama" in settings and 'aria-controls="openai-key"' in settings
 assert "Personal API keys" in settings and "Max output tokens" not in settings
 assert {"openai", "anthropic", "gemini", "openrouter", "qwen", "deepseek", "zai"} <= providers.keys()
 for provider in providers.keys() - {"ollama"}:

@@ -3,6 +3,7 @@
 import os
 from uuid import UUID
 
+import httpx
 from celery.signals import task_postrun
 
 from app.broker import app
@@ -10,6 +11,8 @@ from app.modules.queues import record_result
 from app.app import execution_service
 from app.database import create_database
 from app.modules.analytics import jobs as analytics
+from app.modules.execution.repositories.http_model_directory import HTTPModelDirectory
+from app.modules.execution.services.catalog import refresh_models
 from app.modules.execution.repositories.sql_run_repository import SQLRunRepository
 from app.modules.prompts import jobs
 from app.modules.prompts.repositories.elastic_index import ElasticIndex
@@ -49,3 +52,9 @@ def refresh_reports() -> None:
 @app.task(name="execution.process")
 def execute_run(key: str) -> None:
     execution_service(engine).process(UUID(key))
+
+
+@app.task(name="maintenance.models")
+def sync_models() -> None:
+    with httpx.Client(timeout=6) as client:
+        refresh_models(SQLRunRepository(engine), HTTPModelDirectory(client))

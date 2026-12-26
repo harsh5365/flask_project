@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -35,3 +35,16 @@ def retry(key: UUID, monitor: Monitor) -> None:
             raise HTTPException(409, "Failure no longer eligible for retry")
     except MonitorUnavailable as error:
         raise HTTPException(503, "Queue monitor unavailable") from error
+
+
+@router.post("/{queue}/consumption/{action}", status_code=202)
+def consumption(
+    queue: Literal["execution", "maintenance", "analytics", "indexing", "email"],
+    action: Literal["pause", "resume"],
+    monitor: Monitor,
+) -> None:
+    try:
+        if not monitor.set_paused(queue, action == "pause"):
+            raise HTTPException(409, "Queue worker unavailable or ambiguous")
+    except MonitorUnavailable as error:
+        raise HTTPException(503, "Queue command unconfirmed") from error
