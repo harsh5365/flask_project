@@ -127,12 +127,23 @@ The index check creates and removes a unique test index. Run `docker compose exe
 
 Grafana provisions nine dashboards against the reporting views. These show event counts as each producer comes online. Credit balances read directly from committed data. Scheduled refreshes update daily activity every 30 seconds by default. Set `REPORT_SECONDS` in `.env` to adjust the interval.
 
+## Server observability
+
+Sign in to Grafana with an application admin account and open [Server Overview](http://127.0.0.1:3001/d/pm-server/server-overview). The dashboard defaults to the last hour and refreshes every 15 seconds. Allow two scrapes for rates and some API traffic for latency percentiles.
+
+- **Active users** counts distinct accounts authenticated by FastAPI over the previous five minutes. Idle browser sessions drop out. Counts reset when the single API process restarts. Multiple replicas would need shared deduplication.
+- **API** shows requests per second, authenticated traffic, concurrent requests, busiest route templates, HTTP errors, and p50/p95/p99 response times including streaming. The OpenAPI health probe is excluded. CPU, memory and file descriptors describe the API process only.
+- **PostgreSQL** shows connectivity, database size, total and active connections, lock waits, transactions, deadlocks and buffer hits. Each scrape uses a separate short-lived connection to the application database. Its read contributes to transaction statistics.
+- **Availability** shows whether Prometheus can scrape the API and Keycloak exporters. The Compose smoke test also checks end-to-end login, API access and dashboard queries.
+
+Prometheus scrapes the internal API listener (`web:9101`), Keycloak management endpoint and itself. Compose publishes none of these metrics ports to the host. The API listener is off unless `METRICS_PORT` is set. Request labels use route templates and status codes, with no user IDs, raw URLs or prompt contents. The Prometheus volume retains up to 15 days of history with a 2 GB retention target.
+
 ## Manage services
 
 ```sh
 docker compose up -d --build web      # API, Keycloak and PostgreSQL
 docker compose up -d --build frontend # UI and its dependencies
-docker compose up -d grafana          # Grafana alone
+docker compose up -d grafana prometheus # Reports and server metrics
 docker compose up -d --wait keycloak # Keycloak alone
 docker compose logs -f web
 docker compose exec postgres psql -U tasks -d tasks
@@ -140,7 +151,7 @@ docker compose exec elasticsearch curl -fsS localhost:9200/_cluster/health
 docker compose down
 ```
 
-Named volumes preserve PostgreSQL, Elasticsearch, Keycloak, Redis, Ollama and Grafana data across `docker compose down`.
+Named volumes preserve PostgreSQL, Elasticsearch, Keycloak, Redis, Ollama, Prometheus and Grafana data across `docker compose down`.
 
 ## Develop outside Docker
 

@@ -5,10 +5,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from prometheus_client import start_http_server
 from sqlalchemy import Engine
 
 from app.broker import app as celery_app
 from app.database import create_database
+from app.metrics import Metrics
 from app.modules.access.admin_controller import router as admin_router
 from app.modules.access.controller import router as access_router
 from app.modules.access.keycloak import Keycloak
@@ -55,14 +57,26 @@ def create_app(test_config: dict | None = None) -> FastAPI:
     config = test_config or {}
     engine = create_database(config.get("DATABASE_URL"))
 
+    port = os.getenv("METRICS_PORT")
+    metrics = Metrics(engine) if port else None
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        server = None
         try:
+            if metrics and port:
+                server, _ = start_http_server(int(port), registry=metrics.registry)
             yield
         finally:
+            if server:
+                server.shutdown()
+                server.server_close()
             engine.dispose()
 
     app = FastAPI(title="PromptHive", lifespan=lifespan)
+    if metrics:
+        app.state.metrics = metrics
+        app.add_middleware(metrics.middleware)
     repository = SQLPromptRepository(engine)
     app.state.prompts = PromptService(repository, ElasticIndex())
     app.state.library = LibraryService(repository, OllamaRunner())

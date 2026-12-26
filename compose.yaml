@@ -31,6 +31,7 @@ services:
     image: ai_demo-web
     build: ./services/web
     environment:
+      METRICS_PORT: "9101"
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
       PLATFORM_OPENAI_API_KEY: ${PLATFORM_OPENAI_API_KEY:-}
       PLATFORM_ANTHROPIC_API_KEY: ${PLATFORM_ANTHROPIC_API_KEY:-}
@@ -183,6 +184,7 @@ services:
       DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?Set DEMO_ADMIN_PASSWORD in .env}
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
+      KC_METRICS_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
     ports:
       - "127.0.0.1:8080:8080"
@@ -221,6 +223,22 @@ services:
     depends_on:
       web:
         condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 
   grafana:
     depends_on:
@@ -267,6 +285,7 @@ volumes:
   directory_secret:
   postgres_data:
   elasticsearch_data:
+  prometheus_data:
   grafana_data:
   flower_socket:
   keycloak_data:

@@ -3,7 +3,8 @@
 import html
 import json
 import re
-from urllib.parse import parse_qs, urlsplit
+import time
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPCookieProcessor
 from uuid import uuid4
 
@@ -206,7 +207,23 @@ for role in ("user", "admin"):
              headers={"Content-Type": "application/json"})
         continue
     dashboards = json.loads(send(session, grafana + "/api/search?type=dash-db"))
-    assert len([d for d in dashboards if d["uid"].startswith("pm-")]) == 9
+    assert "pm-server" in {d["uid"] for d in dashboards}
+    assert len([d for d in dashboards if d["uid"].startswith("pm-")]) == 10
+    dashboard = json.loads(send(session, grafana + "/api/dashboards/uid/pm-server"))["dashboard"]
+    proxy = grafana + "/api/datasources/proxy/uid/prometheus/api/v1/query?"
+    for panel in dashboard["panels"]:
+        for target in panel["targets"]:
+            result = json.loads(send(session, proxy + urlencode({"query": target["expr"]})))
+            assert result["status"] == "success", panel["title"]
+    # Allow the next scrape to pick up the authenticated requests above.
+    query = 'ph_active_users > 0 and ph_db_up == 1 and on() up{job="keycloak"} == 1'
+    for _ in range(20):
+        result = json.loads(send(session, proxy + urlencode({"query": query})))
+        if result["data"]["result"]:
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Missing authenticated activity, database or Keycloak metrics")
     for view in ("balances", "activity"):
         query = {"queries": [{"datasource": {"uid": "reporting", "type": "postgres"},
                               "refId": "A", "format": "table",

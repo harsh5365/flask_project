@@ -14,7 +14,10 @@ def require_user(
     try:
         if credentials is None:
             raise jwt.InvalidTokenError
-        return request.app.state.keycloak.authenticate(credentials.credentials)
+        account = request.app.state.keycloak.authenticate(credentials.credentials)
+        if metrics := getattr(request.app.state, "metrics", None):
+            metrics.record_user(account.subject)
+        return account
     except jwt.PyJWKClientConnectionError as error:
         raise HTTPException(503, "Identity provider unavailable") from error
     except jwt.PyJWTError as error:
