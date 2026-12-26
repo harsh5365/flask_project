@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Funding, RunCost, credits, useEstimate } from "./run-funding";
-import { Play } from "lucide-react";
+import { History, Play, RefreshCw, X } from "lucide-react";
 import { changeRun, history, savePreferences, submitRun } from "./run-actions";
 import { RunFields, valid, providerNames } from "./run-fields";
 import type { Run, Options, Settings } from "./run-types";
@@ -15,6 +15,9 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
   const [settings, configure] = useState(options.settings);
   const [live, watch] = useState("");
   const [run, display] = useState<Run | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [expanded, expand] = useState("");
   const [rows, list] = useState<Run[]>([]);
   const [offset, page] = useState(0);
   const [backgroundId, setBackgroundId] = useState("");
@@ -41,7 +44,7 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
   }
 
   useEffect(() => {
-    if (!hasBackground) return;
+    if (!hasBackground || (!historyOpen && !latest)) return;
     let active = true;
     const timer = setTimeout(async () => {
       const current = await history(prompt.id, offset);
@@ -53,7 +56,7 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
       list(current);
     }, 3000);
     return () => { active = false; clearTimeout(timer); };
-  }, [hasBackground, rows, offset, prompt.id, router]);
+  }, [hasBackground, historyOpen, latest, rows, offset, prompt.id, router]);
 
   useEffect(() => {
     if (!live) return;
@@ -92,7 +95,7 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
       display(null);
       watch(background ? "" : result.id);
       setBackgroundId(background ? result.id : "");
-      await refresh(0);
+      if (background) await refresh(0);
     });
   }
 
@@ -109,6 +112,14 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
   const disabled = !listed || pending || dirty || !!live || unavailable || !valid(settings) || (paid && (!quote || !!quote.error));
 
   return <>
+    <div className="run-heading">
+      <h2>Run prompt · v{prompt.version}</h2>
+      <button className="history-link" aria-haspopup="dialog" onClick={() => {
+        setHistoryOpen(true);
+        dialog.current?.showModal();
+        start(() => refresh(0));
+      }}><History /> Run history</button>
+    </div>
     <RunFields settings={settings} models={options.models} catalog={options.catalog} configure={update} />
     {paid && <Funding settings={settings} eligible={eligible} balance={options.balance}
       quote={quote} estimating={estimating} choose={funding => update({ ...settings, funding })}
@@ -133,34 +144,49 @@ export default function Execution({ prompt, values, dirty, options }: Props) {
       <button className="secondary" disabled={disabled} onClick={() => launch(true)}>Run in background</button>
     </div>
     {latest && <small role="status">Background run · {latest.cancel_requested && !latest.finished_at ?
-      "Stopping…" : latest.status}. See private run history for details.</small>}
+      "Stopping…" : latest.status}. Open Run history for details.</small>}
     {notice && <small role="status">{notice}</small>}
     {live && <button className="secondary" disabled={pending || stopping} onClick={() => change(live, "cancel")}>{stopping ? "Stopping…" : "Stop run"}</button>}
     {run && <div aria-live="polite"><strong>Version {run.version} · {stopping ? "Stopping…" : run.status}</strong>
       {stopping && <p>Waiting for the worker to save partial output and usage.</p>}
       <RunCost run={run} />
       {run.error && <p>{run.error}</p>}{run.output && <pre>{run.output}</pre>}</div>}
-    <details onToggle={e => { if (e.currentTarget.open) start(() => refresh(0)); }}>
-      <summary>Private run history</summary>
-      <button className="secondary" disabled={pending} onClick={() => start(() => refresh(0))}>Refresh</button>
-      {!pending && !rows.length && <p>No runs on this page.</p>}
-      {rows.map(item => <details key={item.id}>
-        <summary>v{item.version} · {item.cancel_requested && !item.finished_at ? "Stopping…" : item.status} · {new Date(item.created_at).toLocaleString()}</summary>
-        <p>{item.settings.provider} · {item.settings.model} · limit {item.settings.max_tokens} · temperature {item.settings.temperature ?? "default"}</p>
-        <RunCost run={item} />
-        <pre>{JSON.stringify(item.inputs, null, 2)}</pre>
-        {item.output && <pre>{item.output}</pre>}
-        {item.error && <p>{item.error}</p>}
-        <p>{item.input_tokens ?? "?"} in / {item.output_tokens ?? "?"} out · {item.duration_ms ?? "?"} ms · {item.estimated_usd == null ? "Cost unknown" : "~$" + item.estimated_usd}</p>
-        <div className="version-actions">
-          {!item.finished_at && <button className="secondary" onClick={() => { display(null); watch(item.id); }}>Watch</button>}
-          <button className="secondary" disabled={pending || (item.cancel_requested && !item.finished_at)} onClick={() => change(item.id, item.finished_at ? "delete" : "cancel")}>
-            {item.finished_at ? "Delete" : item.cancel_requested ? "Stopping…" : "Cancel"}
+    <dialog className="run-history" ref={dialog} aria-labelledby="history-title"
+      onClose={() => { setHistoryOpen(false); expand(""); }}>
+      <header>
+        <div><h2 id="history-title">Private run history</h2><p>{prompt.title}</p></div>
+        <button className="quiet" aria-label="Refresh run history" disabled={pending}
+          onClick={() => start(() => refresh(offset))}><RefreshCw /></button>
+        <button className="quiet" aria-label="Close run history" onClick={() => dialog.current?.close()}><X /></button>
+      </header>
+      {historyOpen && <>
+        {pending && <p role="status">Updating runs…</p>}
+        {!pending && !rows.length && <p>{offset ? "No older runs." : "No runs yet. Run this prompt to see results here."}</p>}
+        {rows.map(item => <div className="history-entry" key={item.id}>
+          <button className="history-toggle" aria-expanded={expanded === item.id}
+            onClick={() => expand(expanded === item.id ? "" : item.id)}>
+            <span><strong>{item.settings.model}</strong>
+              <small>v{item.version} · {new Date(item.created_at).toLocaleString()}</small></span>
+            <span>{item.cancel_requested && !item.finished_at ? "Stopping…" : item.status}</span>
           </button>
-        </div>
-      </details>)}
-      {offset > 0 && <button className="secondary" onClick={() => start(() => refresh(offset - 20))}>Newer</button>}
-      {rows.length === 20 && <button className="secondary" onClick={() => start(() => refresh(offset + 20))}>Older</button>}
-    </details>
+          {expanded === item.id && <div className="history-body">
+            <p>{item.settings.provider} · {item.settings.model} · limit {item.settings.max_tokens} · temperature {item.settings.temperature ?? "default"}</p>
+            <RunCost run={item} />
+            <pre>{JSON.stringify(item.inputs, null, 2)}</pre>
+            {item.output && <pre>{item.output}</pre>}
+            {item.error && <p>{item.error}</p>}
+            <p>{item.input_tokens ?? "?"} in / {item.output_tokens ?? "?"} out · {item.duration_ms ?? "?"} ms · {item.estimated_usd == null ? "Cost unknown" : "~$" + item.estimated_usd}</p>
+            <div className="version-actions">
+              {!item.finished_at && <button className="secondary" onClick={() => { display(null); watch(item.id); dialog.current?.close(); }}>Watch</button>}
+              <button className="secondary" disabled={pending || (item.cancel_requested && !item.finished_at)} onClick={() => change(item.id, item.finished_at ? "delete" : "cancel")}>
+                {item.finished_at ? "Delete" : item.cancel_requested ? "Stopping…" : "Cancel"}
+              </button>
+            </div>
+          </div>}
+        </div>)}
+        {offset > 0 && <button className="secondary" onClick={() => start(() => refresh(offset - 20))}>Newer</button>}
+        {rows.length === 20 && <button className="secondary" onClick={() => start(() => refresh(offset + 20))}>Older</button>}
+      </>}
+    </dialog>
   </>;
 }

@@ -35,7 +35,6 @@ export default function PromptAccess({ prompt, state, collections, values, dirty
 
   return (
     <article className="prompt-access">
-      <h2>Run prompt · v{prompt.version}</h2>
       <Execution options={options} prompt={prompt} values={values} dirty={dirty} />
       {error && <p role="alert">{error}</p>}
       <div className="version-actions">

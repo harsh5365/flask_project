@@ -154,7 +154,8 @@ if public:
     for provider in providers:
         assert f'value="{provider}"' in detail
     assert "Run locally" in detail or "Run live" in detail
-    assert "Run in background" in detail and "Private run history" in detail
+    assert 'aria-haspopup="dialog"' in detail and "Run history" in detail
+    assert '<dialog class="run-history"' in detail and "Private run history" in detail
     assert "Collections" in detail and "star" in detail.lower() and "Fork" in detail
     assert "Report version" in detail or "reported." in detail
 matches = json.loads(send(client, site + "/prompts/search?q=sample"))["items"]

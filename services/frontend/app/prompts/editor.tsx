@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useEffect } from "react";
+import { useActionState, useState, useEffect, useMemo, useRef } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -15,6 +15,7 @@ import {
   Save,
   Trash2,
 } from "lucide-react";
+import { initialParts, lengthOf, messageLimit, MessageField, PreviewText } from "./message-field";
 import PromptAccess from "./prompt-access";
 import { restore, save } from "./actions";
 import type { Options } from "./run-types";
@@ -45,22 +46,26 @@ export default function Editor({ history, state, collections, options }: {
   const [shared, setShared] = useState(latest?.public ?? false);
   const [selected, select] = useState(0);
   const snapshot = history[selected];
-  const [draft, update] = useState<Message[]>(
-    latest?.messages ?? [
+  const [draft, update] = useState(() => {
+    const initial: Message[] = latest?.messages ?? [
       { role: "system", content: "" },
       { role: "user", content: "" },
-    ],
-  );
+    ];
+    return initial.map((m, id) => ({ id, role: m.role, parts: initialParts(m.content) }));
+  });
+  const nextId = useRef(draft.length);
   const [values, setValues] = useState<Record<string, string>>({});
   const [error, action, pending] = useActionState(save.bind(null, latest?.id ?? null), "");
   const editing = editable && selected === 0;
-  const messages = editing ? draft : snapshot.messages;
-  const names = [
+  const current = useMemo(() => draft.map(m => ({
+    role: m.role, content: m.parts.join(""),
+  })), [draft]);
+  const messages = editing ? current : snapshot.messages;
+  const names = useMemo(() => [
     ...new Set(messages.flatMap((m) => Array.from(m.content.matchAll(variable), (match) => match[1]))),
-  ];
-  const count = draft.some((m) => m.content)
-    ? Array.from(draft.map((m) => m.content).join("\n")).length
-    : 0;
+  ], [messages]);
+  const [visibleNames, showNames] = useState(20);
+  const count = useMemo(() => lengthOf(current.map(m => m.content).join("\n")), [current]);
   const before = snapshot && lines(snapshot);
   const after = latest && lines(latest);
 
@@ -71,6 +76,7 @@ export default function Editor({ history, state, collections, options }: {
   }
 
   const [dirty, setDirty] = useState(false);
+  const [variableError, setVariableError] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   useEffect(() => {
     if (!dirty || pending) return;
@@ -82,13 +88,23 @@ export default function Editor({ history, state, collections, options }: {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, pending]);
 
-  const rendered = messages.map((m) => ({
-    ...m,
-    content: m.content.replace(variable, (token, name) =>
-      Object.hasOwn(values, name) ? values[name] : token,
-    ),
-  }));
+  const rendered = useMemo(() => {
+    // A template can repeat a variable hundreds of times. Bound expansion before joining.
+    let remaining = messageLimit;
+    const result = messages.map(m => ({
+      ...m,
+      content: m.content.replace(variable, (token, name: string) => {
+        if (!Object.hasOwn(values, name)) return token;
+        if (remaining < 0) return "";
+        remaining -= lengthOf(values[name]);
+        return remaining < 0 ? "" : values[name];
+      }),
+    }));
+    return remaining < 0 || lengthOf(result.map(m => m.content).join("\n")) > messageLimit
+      ? null : result;
+  }, [messages, values]);
   async function copy() {
+    if (!rendered) return;
     try {
       await navigator.clipboard.writeText(rendered.map((m) => m.role + "\n" + m.content).join("\n\n"));
       setCopyStatus("Copied");
@@ -119,7 +135,7 @@ export default function Editor({ history, state, collections, options }: {
           </label>
         )}
         {editing && (
-          <button form="draft" className="primary" disabled={pending}>
+          <button form="draft" className="primary" disabled={pending || count > messageLimit}>
             <Save />
             {pending ? "Saving…" : latest ? "Save version" : "Save prompt"}
           </button>
@@ -179,7 +195,7 @@ export default function Editor({ history, state, collections, options }: {
               {messages.map((m, i) => (
                 <div key={i}>
                   <strong className={m.role}>{m.role}</strong>
-                  <pre>{m.content}</pre>
+                  <PreviewText text={m.content} />
                 </div>
               ))}
             </article>
@@ -199,10 +215,11 @@ export default function Editor({ history, state, collections, options }: {
             </label>
             <div className="row">
               <h2>Messages</h2>
-              <small>{count.toLocaleString("en-US")} / 12,000</small>
+              <small>{current.some(m => m.content) ? count.toLocaleString("en-US") : 0} / 12,000</small>
             </div>
+            {count > messageLimit && <p role="alert">Shorten the messages to 12,000 characters before saving.</p>}
             {draft.map((message, i) => (
-              <fieldset key={i} aria-label={`Message ${i + 1}`}>
+              <fieldset key={message.id} aria-label={`Message ${i + 1}`}>
                 <div className="tools">
                   <select
                     className={message.role}
@@ -251,7 +268,7 @@ export default function Editor({ history, state, collections, options }: {
                     title="Remove"
                     aria-label={`Remove message ${i + 1}`}
                     onClick={() => {
-                      if (!message.content || confirm("Remove this message?")) {
+                      if (!current[i].content || confirm("Remove this message?")) {
                         update(draft.filter((_, j) => j !== i));
                         setDirty(true);
                       }
@@ -260,23 +277,11 @@ export default function Editor({ history, state, collections, options }: {
                     <Trash2 />
                   </button>
                 </div>
-                <textarea
-                  name="content"
-                  aria-label={`Content ${i + 1}`}
-                  rows={3}
-                  required
-                  maxLength={12000}
-                  placeholder={
-                    {
-                      system: "Describe the assistant’s role and instructions…",
-                      user: "Write a request, e.g. Translate {{text}} into {{language}}",
-                      assistant: "Add an example response…",
-                    }[message.role]
-                  }
-                  value={message.content}
-                  onChange={(e) =>
-                    update(draft.map((m, j) => (i === j ? { ...m, content: e.target.value } : m)))
-                  }
+                <MessageField index={i} role={message.role} parts={message.parts} total={count}
+                  change={parts => {
+                    update(draft.with(i, { ...message, parts }));
+                    setDirty(true);
+                  }}
                 />
               </fieldset>
             ))}
@@ -285,7 +290,7 @@ export default function Editor({ history, state, collections, options }: {
               type="button"
               disabled={draft.length >= 50}
               onClick={() => {
-                update([...draft, { role: "user", content: "" }]);
+                update([...draft, { id: nextId.current++, role: "user", parts: [""] }]);
                 setDirty(true);
               }}
             >
@@ -343,16 +348,29 @@ export default function Editor({ history, state, collections, options }: {
                 Use <code>{"{{name}}"}</code> in a message to try different values here.
               </p>
             )}
-            {names.map((name) => (
+            {names.slice(0, visibleNames).map((name) => (
               <label key={name}>
                 {name}
                 <input
                   placeholder="Enter a value to run"
+                  onPaste={e => {
+                    const raw = e.clipboardData.getData("text/plain");
+                    if (raw.length > messageLimit * 2 || lengthOf(raw) > messageLimit) {
+                      e.preventDefault();
+                      setVariableError("Variable exceeds the 12,000 character limit. Nothing was pasted.");
+                    }
+                  }}
                   value={Object.hasOwn(values, name) ? values[name] : ""}
-                  onChange={(e) => setValues({ ...values, [name]: e.target.value })}
+                  onChange={(e) => {
+                    setVariableError("");
+                    setValues({ ...values, [name]: e.target.value });
+                  }}
                 />
               </label>
             ))}
+            {variableError && <p role="alert">{variableError}</p>}
+            {names.length > visibleNames && <button className="secondary"
+              onClick={() => showNames(n => n + 20)}>Show more variables ({names.length - visibleNames} left)</button>}
           </article>}
           {snapshot && state && (
             <PromptAccess
@@ -375,20 +393,20 @@ export default function Editor({ history, state, collections, options }: {
                 className="quiet"
                 title={copyStatus || "Copy preview"}
                 aria-label={copyStatus || "Copy preview"}
-                disabled={!rendered.some((m) => m.content)}
+                disabled={!rendered?.some((m) => m.content)}
                 onClick={copy}
               >
                 {copyStatus === "Copied" ? <Check /> : <Copy />}
               </button>
             </div>
             <small role="status">{copyStatus}</small>
-            {rendered.some((m) => m.content) ? (
+            {!rendered ? <p role="alert">Shorten the messages or variable values to preview up to 12,000 characters.</p> : rendered.some((m) => m.content) ? (
               rendered.map(
                 (m, i) =>
                   m.content && (
                     <div key={i}>
                       <strong className={m.role}>{m.role}</strong>
-                      <pre>{m.content}</pre>
+                      <PreviewText text={m.content} />
                     </div>
                   ),
               )
