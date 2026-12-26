@@ -1,5 +1,5 @@
 {
-  "name": "prompt-manager-frontend",
+  "name": "prompthive-frontend",
   "private": true,
   "scripts": {
     "dev": "next dev",

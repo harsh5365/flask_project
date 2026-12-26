@@ -1,4 +1,4 @@
-# PromptHub
+# PromptHive
 
 Create, version, share, and run reusable AI prompts with local or hosted models.
 
@@ -14,14 +14,16 @@ Run the local stack with Docker Compose from the repository root. The setup belo
     fi
   done
 )
-docker compose up -d --build --wait
+./up.sh
 docker compose ps
 docker compose run --rm smoke
 ```
 
+`./up.sh` builds and starts the stack. Once startup succeeds, it removes the completed `directory`, `models` and `reporting` containers. Their setup results remain in named volumes and PostgreSQL. If startup fails, inspect the logs with `docker compose logs directory models reporting`. Running `docker compose up` directly keeps the setup containers.
+
 | Service | Host access | Address on the shared Compose network |
 | --- | --- | --- |
-| Next.js | [Prompt Manager](http://127.0.0.1:3000) | `frontend:3000` |
+| Next.js | [PromptHive](http://127.0.0.1:3000) | `frontend:3000` |
 | FastAPI | [API docs](http://127.0.0.1:8000/docs) | `web:8000` |
 | PostgreSQL | `127.0.0.1:5432` | `postgres:5432` |
 | Elasticsearch | Internal only | `elasticsearch:9200` |
@@ -34,7 +36,7 @@ Keycloak runs in development mode with its own embedded database. Sign in to the
 
 ### Sign in to the application
 
-Open [Prompt Manager](http://127.0.0.1:3000/) at this address. Login and signup requests from `localhost:3000` redirect here before Next.js sets the login cookie. Select **Sign up** to create a Keycloak account or **Log in** to use an existing account. New accounts receive the `user` role and can create private prompts. Email verification is disabled for local development. For the demo accounts, read the corresponding generated password from the private root `.env`.
+Open [PromptHive](http://127.0.0.1:3000/) at this address. Login and signup requests from `localhost:3000` redirect here before Next.js sets the login cookie. Select **Sign up** to create a Keycloak account or **Log in** to use an existing account. New accounts receive the `user` role and can create private prompts. Email verification is disabled for local development. For the demo accounts, read the corresponding generated password from the private root `.env`.
 
 | Local account | Password variable | Platform access |
 | --- | --- | --- |
@@ -56,11 +58,11 @@ Signing in opens [My prompts](http://127.0.0.1:3000/prompts). Use the sidebar fo
 
 Use the library selector to switch between My prompts, Bookmarks, Explore and Featured. **Run locally** sends a saved revision and its preview values to Qwen through Ollama. The editor streams progress and saves private run history. Choose **Run in background** to leave the page and return to **Private run history** to watch, cancel or delete a run. Local runs spend no credits. Finished runs expire after 30 days by default. Set `RUN_RETENTION_DAYS` in the private root `.env` to change this.
 
-OpenAI, Anthropic, Google Gemini, OpenRouter, Qwen, DeepSeek and Z.ai are opt-in. To enable them, generate a Fernet key with `uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` from `services/web`. Store it privately as `EXECUTION_ENCRYPTION_KEY` in the root `.env` and recreate the API and execution worker. In **Run settings**, save your personal key for each desired provider. Replacing or removing a key cancels queued runs for that provider. For Gemini use a [Google AI Studio key](https://aistudio.google.com/apikey). For Qwen use an Alibaba Cloud Model Studio Singapore key. Local Ollama requires no key. Your provider bills that key directly. See [execution](services/web/README.md#execution) for credential handling and recovery.
+OpenAI, Anthropic, Google Gemini, OpenRouter, Qwen, DeepSeek and Z.ai are opt-in. To enable them, generate a Fernet key with `uv run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` from `services/web`. Store it privately as `EXECUTION_ENCRYPTION_KEY` in the root `.env` and recreate the API and `workers`. In **Run settings**, save your personal key for each desired provider. Replacing or removing a key cancels queued runs for that provider. For Gemini use a [Google AI Studio key](https://aistudio.google.com/apikey). For Qwen use an Alibaba Cloud Model Studio Singapore key. Local Ollama requires no key. Your provider bills that key directly. See [execution](services/web/README.md#execution) for credential handling and recovery.
 
 After seeding sample prompts, verify a local run with `docker compose run --rm smoke python /tests/execution_smoke.py`. The check runs a private sample with demo-user's local settings and deletes its run record. The [API guide](services/web/README.md#administration) covers admin controls and access tests.
 
-The `prompt-web` client uses OpenID Connect and OAuth 2.0 Authorization Code with PKCE. Next.js gives the browser an opaque HTTP-only cookie. A dedicated Redis service (`sessions`) on the private auth network holds single-use login state for five minutes and sessions for up to eight hours. Next.js refreshes the 15-minute access token on demand during its last minute. Keycloak idle and maximum session limits can require earlier sign-in. Sessions survive frontend restarts. Restarting the memory-only session store clears all sessions. HTTPS application URLs enable Secure cookies.
+The `prompt-web` client uses OpenID Connect and OAuth 2.0 Authorization Code with PKCE. Next.js gives the browser an opaque HTTP-only cookie. The `redis` container runs a persistent Celery broker on port 6379 and a memory-only Redis process accessible through a Unix socket shared only with the frontend. The latter holds single-use login state for five minutes and sessions for up to eight hours. Next.js refreshes the 15-minute access token on demand during its last minute. Keycloak idle and maximum session limits can require earlier sign-in. Sessions survive frontend restarts. Restarting the `redis` container clears all sessions and briefly interrupts the broker. Queued jobs persist in `redis_data`. HTTPS application URLs enable Secure cookies.
 
 FastAPI checks signed access tokens against the realm issuer, `prompt-api` audience and `prompt-web` client. `GET /me` returns the issuer, subject and admin flag. API docs remain public. Role changes and Keycloak logout do not invalidate previously issued JWTs before expiry.
 
@@ -70,7 +72,19 @@ The smoke container exercises both accounts without passing their passwords to t
 
 Next.js calls FastAPI server-side using `API_URL`. FastAPI runs Alembic migrations after PostgreSQL is ready. The database and user are both named `tasks`. Prompts, the outbox and reporting share PostgreSQL. The database and login retain their original names for existing volumes. Retired task records are preserved in `task_archive.tasks` and have no API routes. The database port is bound to loopback for local development.
 
-Elasticsearch runs as a single node with authentication disabled for local development. Redis brokers five Celery queues. The first start downloads Ollama and both Qwen models into a named volume. Track progress with `docker compose logs -f models`. Only indexing depends on model setup. The execution worker processes saved runs. The email worker is reserved for delivery.
+Elasticsearch runs as a single node with authentication disabled for local development. Redis brokers five Celery queues. The first start downloads Ollama and both Qwen models into a named volume. Track progress with `docker compose logs -f models`. One `scheduler` container publishes periodic tasks. The `workers` container starts three Celery workers after model setup and Elasticsearch readiness. Each handles one task at a time.
+
+- `execution` runs saved prompts.
+- `indexing` summarizes and indexes prompts.
+- `maintenance` handles the outbox relay, cleanup, analytics and the reserved email queue.
+
+Admins can open [Queues](http://127.0.0.1:3000/admin?view=queues) in the admin panel. Every 15 seconds the view checks worker replies and Redis queue depths. Waiting counts broker messages, excluding work still in PostgreSQL. Success and failure counters track Celery attempts since monitoring began or Redis was cleared. A task may handle a provider error successfully, so check run history for individual model outcomes.
+
+Flower runs inside the Grafana container. The admin page reads the latest 200 jobs through a private Unix socket and lets you filter by state, task, worker or ID. The last-minute metrics use this sample. Flower keeps up to 2,000 events in memory and loses history when Grafana restarts. No Flower port is published. The frontend only displays job metadata.
+
+The latest 50 failures show exception types without task inputs or exception messages. Admins can retry the latest failed indexing or analytics outbox attempt once within 24 hours. Automatic outbox recovery continues. Replaying a finished outbox record has no effect. Provider runs cannot be manually replayed here because a provider may already have billed the request.
+
+Each worker has its own capacity. A long task can delay other tasks on the same worker.
 
 ### Sample prompts
 
@@ -91,10 +105,10 @@ The [backend guide](services/web/README.md) covers versioned prompt endpoints an
 ```sh
 docker compose run --rm smoke
 docker compose exec -T web python - < tests/index_smoke.py
-docker compose exec maintenance celery -A app.worker inspect active_queues
+docker compose exec workers celery -A app.worker inspect active_queues
 ```
 
-The index check creates and removes a unique test index. To verify isolation on a development stack, run `docker compose pause email`, run `docker compose exec -T web python - < tests/queue_smoke.py`, then run `docker compose unpause email`. To check recovery, stop indexing with `docker compose stop indexing`, run `docker compose exec -T web python - < tests/worker_smoke.py` and start it in a second terminal with `docker compose start indexing` when prompted.
+The index check creates and removes a unique test index. Run `docker compose exec -T web python - < tests/queue_smoke.py` to check that execution continues while the test temporarily pauses email consumption. To check recovery, run `docker compose stop workers`, then `docker compose exec -T web python - < tests/worker_smoke.py`. In a second terminal run `docker compose start workers` when prompted.
 
 Grafana provisions nine dashboards against the reporting views. These show event counts as each producer comes online. Credit balances read directly from committed data. Scheduled refreshes update daily activity every 30 seconds by default. Set `REPORT_SECONDS` in `.env` to adjust the interval.
 

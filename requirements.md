@@ -1,6 +1,6 @@
-# Prompt Manager product requirements
+# PromptHive product requirements
 
-Prompt Manager is a SaaS application for individuals to discover, version, share and run reusable AI prompts. The project doubles as a developer portfolio. The first release should demonstrate a working workflow from prompt creation through execution and usage reporting.
+PromptHive is a SaaS application for individuals to discover, version, share and run reusable AI prompts. The project doubles as a developer portfolio. The first release should demonstrate a working workflow from prompt creation through execution and usage reporting.
 
 These documents describe the target MVP. See [project status](status.md) for implementation progress and development tasks.
 

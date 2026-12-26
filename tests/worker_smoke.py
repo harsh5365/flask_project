@@ -32,7 +32,7 @@ try:
             )
             == 2
         )
-    print("Saved while indexing paused. Resume the indexing worker.", flush=True)
+    print("Saved while indexing paused. Start workers.", flush=True)
     deadline = monotonic() + 600
     while monotonic() < deadline:
         with engine.connect() as db:

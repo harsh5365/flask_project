@@ -52,37 +52,23 @@ services:
       timeout: 5s
       retries: 12
 
-  indexing:
+  workers:
+    init: true
+    stop_grace_period: 1m
+    volumes:
+      - ./services/web/workers.sh:/workers.sh:ro
     <<: *worker
-    command: celery -A app.worker worker -Q indexing --concurrency=1 -l INFO
+    environment:
+      <<: *database
+      EXECUTION_ENCRYPTION_KEY: ${EXECUTION_ENCRYPTION_KEY:-}
+      RUN_RETENTION_DAYS: ${RUN_RETENTION_DAYS:-30}
+    command: bash /workers.sh
     depends_on:
       <<: *dependencies
       elasticsearch:
         condition: service_healthy
       models:
         condition: service_completed_successfully
-
-  execution:
-    <<: *worker
-    environment:
-      <<: *database
-      EXECUTION_ENCRYPTION_KEY: ${EXECUTION_ENCRYPTION_KEY:-}
-    command: celery -A app.worker worker -Q execution --concurrency=1 -l INFO
-
-  analytics:
-    <<: *worker
-    command: celery -A app.worker worker -Q analytics --concurrency=1 -l INFO
-
-  email:
-    <<: *worker
-    command: celery -A app.worker worker -Q email --concurrency=1 -l INFO
-
-  maintenance:
-    <<: *worker
-    environment:
-      <<: *database
-      RUN_RETENTION_DAYS: ${RUN_RETENTION_DAYS:-30}
-    command: celery -A app.worker worker -Q maintenance --concurrency=1 -l INFO
 
   scheduler:
     <<: *worker
@@ -93,11 +79,13 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: redis-server --appendonly yes
+    command: ["sh", "/start-redis.sh"]
     volumes:
       - redis_data:/data
+      - ./infrastructure/redis/start.sh:/start-redis.sh:ro
+      - session_socket:/run/sessions
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG && redis-cli -s /run/sessions/redis.sock ping | grep -qx PONG"]
       interval: 5s
       retries: 10
 
@@ -140,26 +128,19 @@ services:
       timeout: 3s
       retries: 20
 
-  sessions:
-    image: redis:7-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
-    networks: [auth]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      retries: 10
-
   frontend:
-    networks: [default, auth]
+    volumes:
+      - session_socket:/run/sessions:ro
+      - flower_socket:/run/flower:ro
     build: ./services/frontend
     environment:
-      SESSION_REDIS_URL: redis://sessions:6379
+      SESSION_REDIS_SOCKET: /run/sessions/redis.sock
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
       API_URL: http://web:8000
     depends_on:
       web:
         condition: service_healthy
-      sessions:
+      redis:
         condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
@@ -235,7 +216,10 @@ services:
     depends_on:
       reporting:
         condition: service_completed_successfully
-    image: grafana/grafana:12.3.0
+      redis:
+        condition: service_healthy
+    build: ./infrastructure/grafana
+    init: true
     environment:
       REPORT_PASSWORD: ${REPORT_PASSWORD}
       GF_SERVER_ROOT_URL: http://127.0.0.1:3001
@@ -258,15 +242,14 @@ services:
       - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infrastructure/grafana/dashboards:/etc/grafana/reports:ro
       - grafana_data:/var/lib/grafana
+      - flower_socket:/run/flower
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health && python -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"/run/flower/flower.sock\")'"]
       interval: 15s
       timeout: 5s
       retries: 5
 
 networks:
-  auth:
-    internal: true
   default:
     driver: bridge
 
@@ -275,6 +258,8 @@ volumes:
   postgres_data:
   elasticsearch_data:
   grafana_data:
+  flower_socket:
   keycloak_data:
   redis_data:
+  session_socket:
   ollama_data:

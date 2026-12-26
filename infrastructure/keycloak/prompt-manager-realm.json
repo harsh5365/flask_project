@@ -1,5 +1,6 @@
 {
   "realm": "prompt-manager",
+  "displayName": "PromptHive",
   "enabled": true,
   "registrationAllowed": true,
   "defaultRole": {

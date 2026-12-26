@@ -11,6 +11,7 @@ from compose_client import api, browser, grafana, issuer, login, oidc, send, sit
 
 client = browser()
 welcome = send(client, site + "/")
+assert "<title>PromptHive</title>" in welcome and "Prompt<span>Hive</span>" in welcome
 assert "Log in" in welcome and "theme-toggle" in welcome
 for path in ("/auth/login", "/auth/login?signup=1"):
     alias = browser()
@@ -28,10 +29,18 @@ send(client, api + "/prompts/mine", headers={"Authorization": "Bearer invalid"},
 user, admin = token("user"), token("admin")
 assert not json.loads(send(client, api + "/me", headers=user))["admin"]
 assert json.loads(send(client, api + "/me", headers=admin))["admin"]
-for route in ("/admin/analytics", "/admin/models", "/admin/users", "/admin/logs"):
+for route in ("/admin/analytics", "/admin/models", "/admin/users", "/admin/logs", "/admin/queues"):
     send(client, api + route, status=401)
     send(client, api + route, headers=user, status=403)
     send(client, api + route, headers=admin)
+snapshot = json.loads(send(client, api + "/admin/queues", headers=admin))
+assert {q["name"]: q["worker"] for q in snapshot["queues"]} == {
+    "execution": "execution", "maintenance": "maintenance", "indexing": "indexing",
+    "analytics": "maintenance", "email": "maintenance",
+}
+retry = api + f"/admin/queues/{uuid4()}/retry"
+for headers, status in [(None, 401), (user, 403), (admin, 409)]:
+    send(client, retry, method="POST", headers=headers, status=status)
 directory = json.loads(send(client, api + "/admin/users?limit=1", headers=admin))
 assert directory["total"] >= 2 and len(directory["users"]) == 1
 assert set(directory["users"][0]) == {"id", "username", "email", "enabled"}
@@ -52,6 +61,10 @@ assert "My prompts" not in overview and "Explore" not in overview and 'href="/pr
 assert f'href="{grafana}"' in overview and "Sign out" in overview
 assert directory["users"][0]["username"] in html.unescape(send(admin_browser, site + "/admin?view=users"))
 assert "Platform model settings" in send(admin_browser, site + "/admin?view=models")
+queue_page = send(admin_browser, site + "/admin?view=queues")
+assert "Worker status" in queue_page and "Recent failures" in queue_page
+assert "Recent jobs" in queue_page and "Flower · Latest" in queue_page and "Search jobs" in queue_page
+assert "maintenance" in queue_page and "indexing" in queue_page
 assert "Recent activity" in send(admin_browser, site + "/admin?view=logs")
 for route in ("/runs", "/runs/settings", "/prompts/discover", "/prompts/explore", "/prompts/saved", "/prompts/collections"):
     send(client, api + route, status=401)
@@ -67,6 +80,7 @@ assert session.has_nonstandard_attr("HttpOnly")
 assert re.fullmatch(r"[A-Za-z0-9_-]{43}", session.value)
 assert not any(cookie.name == "prompt-login" for cookie in jar)
 assert send(client, site + "/", status=307) == "/prompts"
+assert send(client, site + "/admin?view=queues", status=307) == "/prompts"
 assert send(client, site + "/admin?view=users", status=307) == "/prompts"
 page = send(client, site + "/prompts")
 assert "Sign out" in page and "Shared tasks" not in page

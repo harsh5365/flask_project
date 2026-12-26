@@ -1,12 +1,14 @@
-import { Activity, ChartColumn, ExternalLink, LayoutDashboard, Server, Users } from "lucide-react";
+import { Activity, ChartColumn, ExternalLink, LayoutDashboard, ListChecks, Server, Users } from "lucide-react";
 import { redirect } from "next/navigation";
 import { request, workspaceRole } from "../request";
+import { Queues } from "./queues";
 import { Header } from "../shell";
 
 const sections = [
   { view: "overview", label: "Overview", icon: LayoutDashboard },
   { view: "users", label: "Users", icon: Users },
   { view: "models", label: "Models", icon: Server },
+  { view: "queues", label: "Queues", icon: ListChecks },
   { view: "logs", label: "Activity logs", icon: Activity },
 ];
 const grafana = process.env.GRAFANA_URL || "http://127.0.0.1:3001";
@@ -169,6 +171,7 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
           {current.view === "overview" && <Overview />}
           {current.view === "users" && <UserList page={validPage ? number : 1} />}
           {current.view === "models" && <ModelList />}
+          {current.view === "queues" && <Queues />}
           {current.view === "logs" && <Logs limit={100} />}
         </main>
       </div>

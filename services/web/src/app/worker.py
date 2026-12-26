@@ -3,9 +3,10 @@
 import os
 from uuid import UUID
 
-from celery import Celery
-from kombu import Exchange, Queue
+from celery.signals import task_postrun
 
+from app.broker import app
+from app.modules.queues import record_result
 from app.app import execution_service
 from app.database import create_database
 from app.modules.analytics import jobs as analytics
@@ -13,26 +14,7 @@ from app.modules.execution.repositories.sql_run_repository import SQLRunReposito
 from app.modules.prompts import jobs
 from app.modules.prompts.repositories.elastic_index import ElasticIndex
 
-queues = ("indexing", "execution", "email", "analytics", "maintenance")
-app = Celery(
-    "prompt_manager", broker=os.getenv("CELERY_BROKER_URL", "redis://redis:6379/0")
-)
-app.conf.update(
-    task_queues=[Queue(name, Exchange(name), routing_key=name) for name in queues],
-    task_default_queue="maintenance",
-    task_routes={f"{name}.*": {"queue": name} for name in queues},
-    task_ignore_result=True,
-    worker_prefetch_multiplier=1,
-    task_acks_late=True,
-    beat_schedule={
-        "relay": {"task": "maintenance.relay", "schedule": 3.0},
-        "runs": {"task": "maintenance.runs", "schedule": 3.0},
-        "reports": {
-            "task": "analytics.refresh",
-            "schedule": float(os.getenv("REPORT_SECONDS", "30")),
-        },
-    },
-)
+task_postrun.connect(record_result)
 engine = create_database()
 
 

@@ -1,4 +1,4 @@
-# Prompt Manager project status
+# PromptHive project status
 
 [Product requirements](requirements.md) · [Local setup](README.md) · Reviewed 2026-12-25
 

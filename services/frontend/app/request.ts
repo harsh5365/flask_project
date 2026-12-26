@@ -15,6 +15,7 @@ export async function request(path: string, options: RequestInit = {}) {
     headers,
   });
   if (response.status === 401) redirect("/auth/login");
+  if (path.startsWith("/admin/queues") && [409, 503].includes(response.status)) return response;
   if (path.startsWith("/admin/users?") && response.status === 503) return response;
   if (path.endsWith("/run") && response.status === 503) return response;
   if (path.startsWith("/runs") && [404, 422].includes(response.status)) return response;

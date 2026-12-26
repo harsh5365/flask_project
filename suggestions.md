@@ -1,4 +1,4 @@
-# Prompt Manager suggestions
+# PromptHive suggestions
 
 Use [requirements.md](requirements.md) for agreed scope and [open decisions](docs/requirements/open-decisions.md) for unresolved choices. The proposals below are optional.
 

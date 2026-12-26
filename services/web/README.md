@@ -1,4 +1,4 @@
-# Prompt Manager API
+# PromptHive API
 
 Start PostgreSQL and Keycloak from the repository root as described in the [setup guide](../../README.md). Run these commands from `services/web` with the generated root `.env`.
 
@@ -57,7 +57,7 @@ All routes require a signed-in user. The older synchronous local endpoint above 
 - `GET /runs/{id}/stream` sends snapshots as server-sent events. Disconnecting leaves the job running. Use `POST /runs/{id}/cancel` to stop it. A running provider connection closes at a subsequent checkpoint. A running job remains active until the worker saves the next checkpoint or stale-claim recovery runs. The final checkpoint preserves partial output and reported usage. Usage and cost can be unknown if the provider never sent final counts.
 - `GET /runs?prompt=<uuid>&offset=0` returns up to 20 runs, newest first. Omit the prompt filter for all accessible runs. `GET /runs/{id}` returns one run. Both require current prompt access and the original runner's identity, including for admins. `DELETE /runs/{id}` removes a finished run.
 - `PUT /runs/keys/{provider}` saves or replaces your personal key from the `X-Provider-Key` header. Use TLS outside local development. The server checks key format and the provider authenticates at execution. `DELETE /runs/keys/{provider}` removes it. Both operations cancel queued personal-key runs for that provider and account. Already claimed jobs may finish.
-- Use the same private Fernet key in `EXECUTION_ENCRYPTION_KEY` on the API and execution worker. Keep it separate from PostgreSQL and stable across restarts. Changing it makes stored keys unreadable. Only encrypted key material and a four-character suffix are persisted. A queued run holds an encrypted copy until dispatch or cancellation. Redis receives only the run ID. Never send keys to `POST /runs`. No platform-credit fallback is applied.
+- Use the same private Fernet key in `EXECUTION_ENCRYPTION_KEY` on the API and the `workers` container. Keep it separate from PostgreSQL and stable across restarts. Changing it makes stored keys unreadable. Only encrypted key material and a four-character suffix are persisted. A queued run holds an encrypted copy until dispatch or cancellation. Redis receives only the run ID. Never send keys to `POST /runs`. No platform-credit fallback is applied.
 
 Platform dispatch is disabled in the application. External providers use personal keys by default. Local Ollama ignores personal funding and needs no key. Tests can request `settings.funding="platform"` for OpenAI or Anthropic by injecting simulated keys into `RunService` and positive `rate` (credits per USD) and `cap` (cumulative USD) into `SQLRunRepository`. Model eligibility is checked at reservation and claim. There is no fallback between funding sources.
 
@@ -65,7 +65,7 @@ The test policy reserves input bytes plus formatting overhead and the maximum ou
 
 [Model rates](src/app/modules/execution/settings.py) are estimates in USD per million tokens. See [OpenAI](https://developers.openai.com/api/docs/pricing), [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [Google Gemini](https://ai.google.dev/gemini-api/docs/pricing), [OpenRouter](https://openrouter.ai/openai/gpt-4.1-mini), [Qwen](https://www.alibabacloud.com/help/en/model-studio/model-pricing), [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing) and [Z.ai](https://docs.z.ai/guides/overview/pricing). Estimates use uncached text rates, Singapore pricing for Qwen and peak pricing for DeepSeek. Provider routing, discounts and time of day can change the final charge.
 
-The scheduler and maintenance worker relay queued IDs and purge finished runs after `RUN_RETENTION_DAYS` (default 30, minimum 1). Redelivery cannot reclaim a started run. A five-minute stale heartbeat marks it failed. Only connection establishment failures and explicit rate limits can retry, with at most three attempts total.
+The scheduler and the `workers` container relay queued IDs and purge finished runs after `RUN_RETENTION_DAYS` (default 30, minimum 1). Redelivery cannot reclaim a started run. A five-minute stale heartbeat marks it failed. Only connection establishment failures and explicit rate limits can retry, with at most three attempts total.
 
 ### Administration
 

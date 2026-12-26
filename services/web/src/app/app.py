@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import Engine
 
+from app.broker import app as celery_app
 from app.database import create_database
 from app.modules.access.admin_controller import router as admin_router
 from app.modules.access.controller import router as access_router
@@ -27,6 +28,9 @@ from app.modules.prompts.repositories.ollama_runner import OllamaRunner
 from app.modules.prompts.repositories.sql_prompt_repository import SQLPromptRepository
 from app.modules.prompts.services.library_service import LibraryService
 from app.modules.prompts.services.prompt_service import PromptService
+from app.modules.queues.controller import router as queues_router
+from app.modules.queues.repositories.celery_queue_repository import CeleryQueueRepository
+from app.modules.queues.services.queue_service import QueueService
 
 
 def execution_service(
@@ -52,7 +56,7 @@ def create_app(test_config: dict | None = None) -> FastAPI:
         finally:
             engine.dispose()
 
-    app = FastAPI(title="Prompt Manager", lifespan=lifespan)
+    app = FastAPI(title="PromptHive", lifespan=lifespan)
     repository = SQLPromptRepository(engine)
     app.state.prompts = PromptService(repository, ElasticIndex())
     app.state.library = LibraryService(repository, OllamaRunner())
@@ -62,6 +66,8 @@ def create_app(test_config: dict | None = None) -> FastAPI:
         SQLAdminRepository(engine), KeycloakDirectoryRepository()
     )
     app.include_router(admin_router)
+    app.state.queues = QueueService(CeleryQueueRepository(celery_app))
+    app.include_router(queues_router)
     app.include_router(library_router)
     app.include_router(prompts_router)
     app.state.keycloak = Keycloak()
